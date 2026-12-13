@@ -47,6 +47,7 @@ if ($LASTEXITCODE -ne 0) { gh api -X PUT "repos/$full/pages" -f "source[branch]=
 Write-Host ''
 Write-Host 'Deploy started. It is usually live in 1-2 minutes at:' -ForegroundColor Green
 Write-Host "  https://$user.github.io/$Repo/"
-Write-Host "Progress: gh run watch   or   https://github.com/$full/actions"
+Write-Host "Status: https://github.com/$full/settings/pages"
+
 
 
