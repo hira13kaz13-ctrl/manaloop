@@ -37,10 +37,10 @@ const confirmBox = (title, body, ok = 'OK', cls = 'primary') =>
 async function runGen(title, fn) {
   const ctrl = new AbortController();
   const ov = $('#overlay');
-  ov.innerHTML = `<div class="ov-card"><div class="spinner"></div><div class="ov-title">${esc(title)}</div>
-    <div class="ov-sub">AIが教材を作成しています。<br>通常30秒〜2分ほど（問題が多いときは数分）かかります。</div>
-    <div class="ov-msg" id="ovMsg"></div>
-    <div class="ov-time" id="ovTime">0秒</div><button class="btn" id="ovCancel">キャンセル</button></div>`;
+  ov.innerHTML = `<div class="ov-card compact" role="status" aria-live="polite"><div class="spinner"></div>
+    <div class="ov-main"><div class="ov-title">${esc(title)}</div>
+    <div class="ov-msg" id="ovMsg">AIが作成中です（通常30秒〜2分、問題が多いと数分）</div></div>
+    <div class="ov-time" id="ovTime">0秒</div><button class="btn sm" id="ovCancel">中止</button></div>`;
   ov.hidden = false;
   const t0 = Date.now();
   const timer = setInterval(() => { const el = $('#ovTime'); if (el) el.textContent = Math.floor((Date.now() - t0) / 1000) + '秒'; }, 1000);
@@ -108,7 +108,21 @@ function saveCourse(c) {
   App.courses.set(c.id, c);
   return DB.put('courses', c).catch(e => toast('保存に失敗しました: ' + e.message));
 }
-const saveSoon = debounce(c => saveCourse(c), 500);
+/* 自動保存: 変更は0.5秒後にまとめて保存。タブを隠す・閉じる・アプリを切り替える時は待たずに即保存（iOSは裏に回ると止まるため） */
+const _pendingSaves = new Map();
+let _pendingTimer = 0;
+function flushSaves() {
+  clearTimeout(_pendingTimer);
+  for (const c of _pendingSaves.values()) saveCourse(c);
+  _pendingSaves.clear();
+}
+function saveSoon(c) {
+  _pendingSaves.set(c.id, c);
+  clearTimeout(_pendingTimer);
+  _pendingTimer = setTimeout(flushSaves, 500);
+}
+window.addEventListener('pagehide', flushSaves);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSaves(); });
 
 const isCourUnlocked = (c, k) => k === 0 || c.cours[k - 1].progress.step >= 4;
 const allCoursDone = c => c.cours.every(k => k.progress.step >= 4);
@@ -546,6 +560,25 @@ function viewNew() {
     <button class="btn primary big" id="btnCreate">${ic('zap')} コースを作成する</button>
   </div>`;
 
+  // 入力中の内容（文章・目標・強度）は自動で下書き保存し、閉じても戻ってきたら復元する
+  const dr = UIPrefs.draft;
+  if (dr && (dr.text || dr.goal)) {
+    $('#nText').value = dr.text || '';
+    $('#nGoal').value = dr.goal || '';
+    if (INTENSITY[dr.intensity]) { st.intensity = dr.intensity; $$('.int', v).forEach(b => b.classList.toggle('sel', b.dataset.int === st.intensity)); }
+    toast('前回の入力を復元しました');
+  }
+  const saveDraft = debounce(() => {
+    if (st.created) return;
+    UIPrefs.draft = { text: $('#nText')?.value || '', goal: $('#nGoal')?.value || '', intensity: st.intensity };
+    saveUI();
+  }, 400);
+  $('#nText').addEventListener('input', saveDraft);
+  $('#nGoal').addEventListener('input', saveDraft);
+  const flushDraft = () => { if (!st.created && $('#nText')) { UIPrefs.draft = { text: $('#nText').value, goal: $('#nGoal').value, intensity: st.intensity }; saveUI(); } };
+  window.addEventListener('pagehide', flushDraft);
+  App.cleanups.push(() => { flushDraft(); window.removeEventListener('pagehide', flushDraft); });
+
   const renderFiles = () => {
     $('#fileList').innerHTML = st.files.map((f, i) => `<li class="file-item">
       ${f.thumb ? `<img src="${f.thumb}" alt="">` : `<span class="fi-ic ${f.mime === 'application/pdf' ? 'pdf' : /\.docx$/i.test(f.name) ? 'doc' : 'txt'}">${esc((f.name.split('.').pop() || '').toUpperCase().slice(0, 4))}</span>`}
@@ -577,7 +610,7 @@ function viewNew() {
     const rm = e.target.closest('[data-rm]');
     if (rm) { st.files.splice(+rm.dataset.rm, 1); renderFiles(); return; }
     const it = e.target.closest('[data-int]');
-    if (it) { st.intensity = it.dataset.int; $$('.int', v).forEach(b => b.classList.toggle('sel', b === it)); }
+    if (it) { st.intensity = it.dataset.int; $$('.int', v).forEach(b => b.classList.toggle('sel', b === it)); saveDraft(); }
   };
 
   $('#btnCreate').onclick = async () => {
@@ -603,6 +636,7 @@ function viewNew() {
     if (!c.goal) c.goal = goal;
     await DB.put('sources', { id: c.id, items: sources });
     await saveCourse(c);
+    st.created = true; delete UIPrefs.draft; saveUI();
     go('/c/' + c.id);
   };
 }
@@ -1025,6 +1059,12 @@ function mountDocs(c, cfg) {
   }
   const savePosSoon = debounce(doSavePos, 700);
   App.cleanups.push(() => { try { if (reader()) doSavePos(); } catch {} });
+  // タブを隠す・閉じる時も、読んでいた位置を待たずに保存する
+  const flushPos = () => { try { if (reader()) doSavePos(); } catch {} };
+  const onHide = () => { if (document.hidden) flushPos(); };
+  window.addEventListener('pagehide', flushPos);
+  document.addEventListener('visibilitychange', onHide);
+  App.cleanups.push(() => { window.removeEventListener('pagehide', flushPos); document.removeEventListener('visibilitychange', onHide); });
 
   /* ---------- 現在位置の表示（ページ/セクション） ---------- */
   function updatePill() {
@@ -1152,15 +1192,16 @@ function mountReader(c, pr, kind, opts = {}) {
   let scale = 1, layoutAt = 0, rendered = null;
   const fitBox = papers.parentElement;
   /** A4(transform)のとき、スクロール領域の大きさを拡大後の寸法に合わせる */
+  let baseW = PAGE_W;
   function sizeFit() {
-    if (rendered) {
-      fitBox.style.width = (PAGE_W * scale).toFixed(1) + 'px';
+    if (rendered !== null) {
+      fitBox.style.width = (baseW * scale).toFixed(1) + 'px';
       fitBox.style.height = (papers.offsetHeight * scale).toFixed(1) + 'px';
     } else { fitBox.style.width = ''; fitBox.style.height = ''; }
   }
   let ro = null;
   if (window.ResizeObserver) {
-    ro = new ResizeObserver(() => { if (rendered) { sizeFit(); } });
+    ro = new ResizeObserver(() => { if (rendered !== null) { sizeFit(); } });
     ro.observe(papers);
     App.cleanups.push(() => ro.disconnect());
   }
@@ -1173,16 +1214,13 @@ function mountReader(c, pr, kind, opts = {}) {
     const cx = (reader.scrollLeft + fx) / scale, cy = (reader.scrollTop + fy) / scale;
     scale = s;
     papers.classList.toggle('flow', !a4);
-    papers.style.setProperty('--pw', (a4 ? PAGE_W : Math.max(240, (reader.clientWidth - 16) / s)) + 'px');
-    if (a4) {
-      // A4は「紙の実寸(794px)で組んだものを拡大縮小して見せる」。CSS zoomだと拡大率ごとに文字の折り返しが変わる
-      // （特にiOS/WebKit）ため、transformで見た目だけを拡縮し、1行の文字数・改ページを常に同じにする。
-      papers.style.zoom = '';
-      papers.style.transform = `scale(${s})`;
-    } else {
-      papers.style.transform = '';
-      papers.style.zoom = s;
-    }
+    // 「基準の幅で組んだものを拡大縮小して見せる」。A4は紙の実寸(794px)、画面幅表示は画面の幅。
+    // CSS zoomやピンチのたびの再組版だと拡大率ごとに文字の折り返しが変わる（特にiOS/WebKit）ため、
+    // transformで見た目だけを拡縮し、1行の文字数・段組み・改ページをどの倍率でも同じにする。
+    baseW = a4 ? PAGE_W : Math.max(240, reader.clientWidth - 16);
+    papers.style.setProperty('--pw', baseW + 'px');
+    papers.style.zoom = '';
+    papers.style.transform = `scale(${s})`;
     if (changed) { opts.render?.(a4); rendered = a4; }
     sizeFit();
     if (changed && pos) { reader.scrollLeft = 0; opts.restore?.(pos); }
@@ -1853,6 +1891,8 @@ function viewDiag() {
       const pts = d.sections.map(s => s.points.length);
       const lowTerms = bolds.filter(x => x < 3).length;
       add(`${key} の構成`, `${d.sections.length}セクション／チェックポイント計 ${pts.reduce((a, b) => a + b, 0)}／本文 平均${Math.round(d.sections.reduce((a, s) => a + s.body.length, 0) / d.sections.length)}字／重要語(太字) 平均 ${(bolds.reduce((a, b) => a + b, 0) / bolds.length).toFixed(1)}個`, lowTerms ? 'warn' : 'ok');
+      const keiTai = d.sections.reduce((n, s) => n + (`${s.body}\n${s.points.map(p => p.text).join('\n')}`.match(/(です|ます|ました|でした|でしょう|ください|ましょう)(?=[。！？\n]|$)/g) || []).length, 0);
+      add(`${key} の文体`, keiTai ? `敬体（です・ます）が ${keiTai}か所残っている（目標は「である調」）` : 'である調で統一', keiTai > 3 ? 'warn' : 'ok');
       if (lowTerms) add(`${key} の注意`, `重要語（太字）が3個未満のセクションが${lowTerms}つ`, 'warn');
     }
     // 図表: 提案数・採用数・不採用の理由・svgの質

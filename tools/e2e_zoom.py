@@ -1,6 +1,6 @@
 """A4 layout must not change with zoom: same lines per paragraph, same page breaks, nothing clipped.
 usage: python tools/e2e_zoom.py   (server on :8080)  — also checks the scroll area follows the zoom (transform)."""
-import json, os
+import json, os, sys
 from playwright.sync_api import sync_playwright
 
 OUT = r'C:\Cursor\_shots'
@@ -34,7 +34,8 @@ LINES = """
 
 with sync_playwright() as p:
     b = p.chromium.launch(channel='msedge', headless=True)
-    pg = b.new_context(viewport={'width': 1000, 'height': 1000}).new_page()
+    VW = int(sys.argv[1]) if len(sys.argv) > 1 else 1000     # 1000: A4 2段組 / 500: 画面幅表示（どちらも拡縮で組み直さない）
+    pg = b.new_context(viewport={'width': VW, 'height': 1000}).new_page()
     pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
     pg.on('console', lambda m: errors.append('console.error: ' + m.text) if m.type == 'error' else None)
     pg.goto('http://localhost:8080/index.html')
@@ -61,16 +62,16 @@ with sync_playwright() as p:
           const per = sheets.map(s => [...s.querySelectorAll('.col')].map(c => c.querySelectorAll('[data-a]').length).join('/'));
           // wrapped-line signature: height of every paragraph divided by scale
           const sc = pp.getBoundingClientRect().width / pp.offsetWidth;
-          const heights = [...document.querySelectorAll('.sheet .md p, .sheet .md li, .sheet .pt-text')].map(p => { const r = document.createRange(); r.selectNodeContents(p); return new Set([...r.getClientRects()].filter(b => b.width > 0).map(b => Math.round(b.top / sc / 6))).size; });
+          const heights = [...document.querySelectorAll('.paper .md p, .paper .md li, .paper .pt-text')].map(p => { const r = document.createRange(); r.selectNodeContents(p); return new Set([...r.getClientRects()].filter(b => b.width > 0).map(b => Math.round(b.top / sc / 6))).size; });
           const clipped = sheets.filter(s => !s.classList.contains('tall')).flatMap((s, i) => [...s.querySelectorAll('.col')].filter(c => c.scrollHeight > c.clientHeight + 1).map(() => i));
-          return { lbl: document.querySelector('#zLbl').textContent, scale: Math.round(sc * 1000) / 1000, sheets: sheets.length, per: per.join(' '), heights: heights.join(','),
+          return { bw: pp.offsetWidth, lbl: document.querySelector('#zLbl').textContent, scale: Math.round(sc * 1000) / 1000, sheets: sheets.length, per: per.join(' '), heights: heights.join(','),
             fitW: Math.round(fit.getBoundingClientRect().width), scrollW: rd.scrollWidth, clientW: rd.clientWidth, fitH: Math.round(fit.getBoundingClientRect().height), scrollH: rd.scrollHeight, clipped };
         }""")
         results.append(info)
         print(info['lbl'], 'scale', info['scale'], 'sheets', info['sheets'], 'fitW', info['fitW'], 'scrollW/clientW', info['scrollW'], info['clientW'], 'fitH', info['fitH'], 'scrollH', info['scrollH'], 'clipped', info['clipped'])
     base = results[0]
     ok = all(r['per'] == base['per'] and r['heights'] == base['heights'] and r['sheets'] == base['sheets'] and not r['clipped'] for r in results)
-    ok2 = all(abs(r['fitW'] - 794 * r['scale']) < 2 and (r['scrollW'] >= r['fitW'] - 1) for r in results)
+    ok2 = all(abs(r['fitW'] - r['bw'] * r['scale']) < 2 and (r['scrollW'] >= r['fitW'] - 1) for r in results)
     print('LAYOUT IDENTICAL AT EVERY ZOOM:', ok)
     print('SCROLL AREA FOLLOWS ZOOM:', ok2)
     pg.screenshot(path=os.path.join(OUT, '70_zoom_fit.png'))

@@ -13,6 +13,7 @@ pre{background:#f5f5f8;padding:8px;overflow:auto;font-size:12px;max-height:260px
 <script src="../js/figure.js"></script>
 <script src="../js/ai.js"></script>
 <script src="../js/gen.js"></script>
+<script src="../js/demo.js"></script>
 <script src="mock-ai.js"></script>
 <script>
 const out = document.getElementById('out');
@@ -217,6 +218,10 @@ async function run() {
   }
   await scenario('出力が途中で切れる／JSONが壊れる → 分割生成', { truncDocOnce: true, badJsonOnce: true, truncTestOnce: true, skipPoints: true }, { splitExpected: true });
   await scenario('学習テキストのJSONが崩れている（末尾カンマ・生改行・不正エスケープ）', { trailing: true });
+
+  T('文体: 生成ルールに「である調」を指定し、敬体を禁止している', /である調/.test(FORMAT_RULES) && /です/.test(FORMAT_RULES) && /使わない/.test(FORMAT_RULES));
+  T('文体: 生成ルールは本文・導入文・チェックポイントに及ぶ', /lead/.test(TONE_RULE) && /body/.test(TONE_RULE) && /points/.test(TONE_RULE));
+  T('文体: デモの導入文は敬体を含まない', !/(です|ます)[。]/.test(buildDemoCourse().cours.map(k => (k.in1?.lead || '') + (k.in2?.lead || '')).join('')));
 
   document.title = `QA DONE pass=${passes} fail=${fails}`;
   const s = document.createElement('h2'); s.textContent = `結果: ${passes} 成功 / ${fails} 失敗`; s.className = fails ? 'ng' : 'ok'; out.prepend(s);

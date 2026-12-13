@@ -17,7 +17,7 @@ function buildDemoCourse() {
 
   c1.in1 = normalizeDoc({
     title: 'データの「真ん中」と「ばらつき」',
-    lead: 'たくさんの数値を、少数の指標で要約する方法を学びます。',
+    lead: 'たくさんの数値を、少数の指標で要約する方法を学ぶ。',
     sections: [
       {
         heading: '代表値：平均値と中央値',
@@ -44,7 +44,7 @@ function buildDemoCourse() {
 
   c1.in2 = normalizeDoc({
     title: '分布の形と、要約の使い分け',
-    lead: '分布の形によって、どの指標で要約すべきかが変わります。',
+    lead: '分布の形によって、どの指標で要約すべきかが変わる。',
     sections: [
       {
         heading: '分布の形と代表値の関係',
@@ -71,7 +71,7 @@ function buildDemoCourse() {
 
   c2.in1 = normalizeDoc({
     title: '一部から全体を推し量る',
-    lead: '限られたデータから、全体について何が言えるのかを学びます。',
+    lead: '限られたデータから、全体について何が言えるのかを学ぶ。',
     sections: [
       {
         heading: '母集団と標本',
@@ -96,7 +96,7 @@ function buildDemoCourse() {
 
   c2.in2 = normalizeDoc({
     title: '信頼区間と「意味のある差」',
-    lead: 'p値だけに頼らず、結果を正しく読むための視点を身につけます。',
+    lead: 'p値だけに頼らず、結果を正しく読むための視点を身につける。',
     sections: [
       {
         heading: '信頼区間',
