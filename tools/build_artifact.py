@@ -27,7 +27,7 @@ except ImportError:
 if a.raw:
     jsmin = cssmin = lambda s: s
 
-files = ['js/util.js', 'js/quality.js', 'js/ai.js', 'js/gen.js']
+files = ['js/util.js', 'js/quality.js', 'js/figure.js', 'js/ai.js', 'js/gen.js']
 if (not a.no_demo):
     files.append('js/demo.js')
 files += ['js/artifact.js', 'js/app.js']

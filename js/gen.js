@@ -100,6 +100,7 @@ function normalizeDoc(d, prefix) {
       body: str(s.body),
       points: arr(s.points).map(p => str(typeof p === 'object' ? p?.text : p).replace(/^[-・\s]+/, ''))
         .filter(Boolean).map((t, j) => ({ id: `${prefix}${i + 1}-${j + 1}`, text: t })),
+      figure: Figure.normalize(s.figure),   // 図表（任意）。壊れた仕様は捨てる
     })),
   };
 }
@@ -412,12 +413,12 @@ ${list}
 /* ============================================================
    学習テキスト生成（1回で作る → 崩れ/途切れならセクションごとに分割）
    ============================================================ */
-const DOC_JSON = '{"input":{"title":"テキストのタイトル","lead":"導入文(80字以内)","sections":[{"heading":"","body":"","points":[""]}]}}';
+const DOC_JSON = '{"input":{"title":"テキストのタイトル","lead":"導入文(80字以内)","sections":[{"heading":"","body":"","points":[""],"figure":null}]}}';
 
 async function genDoc({ ctx, task, nSections, sources, signal, label }) {
   let single = null;
   try {
-    single = await AI.json({ system: SYS, prompt: `${ctx}\n\n## タスク\n${task}\n${FORMAT_RULES}\n\n## 出力JSON\n${DOC_JSON}`, sources, signal }, { tag: 'doc' });
+    single = await AI.json({ system: SYS, prompt: `${ctx}\n\n## タスク\n${task}\n${FORMAT_RULES}\n${FIGURE_RULES}\n\n## 出力JSON\n${DOC_JSON}`, sources, signal }, { tag: 'doc' });
   } catch (e) { if (!(e instanceof AIFormatError)) throw e; }
   if (single && !single.__partial && arr(single.input?.sections).length) return single.input;
   GEN.log('doc-split', { label, why: single ? 'partial' : 'badjson' });
@@ -438,7 +439,7 @@ async function splitDoc({ ctx, task, nSections, sources, signal }) {
   for (let a = 0; a < outline.length; a += STEP) {
     const idx = outline.slice(a, a + STEP).map((_, j) => a + j);
     GEN.say(`セクション ${idx[0] + 1}〜${idx[idx.length - 1] + 1} / ${outline.length} を作成中…`);
-    const ask = list => `${ctx}\n\n## 学習テキスト全体のセクション構成\n${outlineText}\n\n## タスク\n${task}\n上の構成のうち、セクション ${list.map(i => i + 1).join('、')} だけの本文とチェックポイントを作成してください（見出しは構成のとおり）。\n${FORMAT_RULES}\n\n## 出力JSON\n{"sections":[{"heading":"","body":"","points":[""]}]}`;
+    const ask = list => `${ctx}\n\n## 学習テキスト全体のセクション構成\n${outlineText}\n\n## タスク\n${task}\n上の構成のうち、セクション ${list.map(i => i + 1).join('、')} だけの本文とチェックポイントを作成してください（見出しは構成のとおり）。\n${FORMAT_RULES}\n${FIGURE_RULES}\n\n## 出力JSON\n{"sections":[{"heading":"","body":"","points":[""],"figure":null}]}`;
     let got;
     try { got = arr((await AI.json({ system: SYS, prompt: ask(idx), sources, signal }, { tag: 'section' })).sections); }
     catch (e) {

@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --brand: #4f46e5;
   --brand2: #7c3aed;
   --accent: #db2777;
@@ -464,13 +464,19 @@ textarea { min-height: 110px; resize: vertical; line-height: 1.7; }
 
 /* --- A4ページ表示 --- */
 #view.v-reader { position: relative; }
-.paper.sheet { height: 1123px; min-height: 0; padding: 52px 58px 0; overflow: hidden; position: relative; }
-.paper.sheet .sheet-body { height: 1007px; overflow: hidden; }
-.paper.sheet.tall { height: auto; min-height: 1123px; padding-bottom: 64px; overflow: visible; }
+.paper.sheet { height: 1123px; min-height: 0; padding: 38px 42px 0; overflow: hidden; position: relative; font-size: 13px; line-height: 1.75; }
+.paper.sheet .sheet-body { height: 1037px; display: flex; flex-direction: column; overflow: hidden; }
+.sheet-top { flex: 0 0 auto; }
+.sheet-top:empty { display: none; }
+.cols { flex: 1 1 0; min-height: 0; display: flex; gap: 24px; }
+.col { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.paper.sheet.tall { height: auto; min-height: 1123px; padding-bottom: 56px; overflow: visible; }
 .paper.sheet.tall .sheet-body { height: auto; overflow: visible; }
-.sheet-body > .psec:first-child h2 { margin-top: 0; }
-.sheet-foot { position: absolute; left: 58px; right: 58px; bottom: 22px; display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 800; letter-spacing: .04em; color: #8a90b0; border-top: 1px solid #e4e7f4; padding-top: 6px; }
-.paper.sheet.tall .sheet-foot { position: static; margin-top: 28px; }
+.paper.sheet.tall .cols { flex: none; }
+.paper.sheet.tall .col { overflow: visible; }
+.col > .psec:first-child h2 { margin-top: 0; }
+.sheet-foot { position: absolute; left: 42px; right: 42px; bottom: 14px; display: flex; justify-content: space-between; gap: 12px; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: #8a90b0; border-top: 1px solid #e4e7f4; padding-top: 5px; }
+.paper.sheet.tall .sheet-foot { position: static; margin-top: 20px; }
 .paper .rv-due { margin-left: auto; display: inline-flex; align-items: center; gap: .3em; }
 .paper .rv-due .btn.sm { margin: 0 0 0 .4em; min-height: 30px; font-size: .85em; color: var(--ink); }
 .paper .rv-due .ic { width: 1em; height: 1em; }
@@ -531,3 +537,70 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .diag-h { margin: 14px 0 6px; font-size: 14px; }
 .diag-pre { background: #f4f6fd; border-radius: 10px; padding: 10px; white-space: pre-wrap; font: 13px/1.7 inherit; margin: 0; }
 @media (max-width: 520px) { .diag-row { grid-template-columns: 1fr; gap: 0; } }
+
+/* =====================================================================
+   v3: 2段組みA4 / 図表 / 全資料まとめ
+   ===================================================================== */
+.paper.sheet .paper-head { padding-bottom: 8px; margin-bottom: 10px; border-bottom-width: 3px; }
+.paper.sheet h1 { font-size: 1.75em; margin: .3em 0 .15em; }
+.paper.sheet .paper-head.inbook h1 { font-size: 1.3em; }
+.paper.sheet .paper-head.inbook { margin-top: .8em; }
+.paper.sheet .psec h2 { font-size: 1.12em; margin: 1em 0 .4em; padding-bottom: .2em; }
+.paper.sheet .md p { margin: .35em 0; }
+.paper.sheet .md ul, .paper.sheet .md ol { margin: .35em 0; }
+.paper.sheet .md li { margin: .08em 0; }
+.paper.sheet .md-note { font-size: .93em; padding: .4em .7em; margin: .55em 0; }
+.paper.sheet .md-table { margin: .55em 0; }
+.paper.sheet .md table { font-size: .88em; line-height: 1.5; }
+.paper.sheet .md td, .paper.sheet .md th { padding: .25em .4em; }
+.paper.sheet .checks { margin-top: .6em; }
+.paper.sheet .checks-title { padding: .2em .7em; font-size: .85em; }
+.paper.sheet .pt { padding: .3em .5em; line-height: 1.5; }
+.paper.sheet .pt-btns button { width: 1.9em; height: 1.9em; font-size: .85em; }
+.paper.sheet .review-note { font-size: .85em; }
+.book-meta { margin-top: .5em; font-size: .85em; font-weight: 800; color: #6b7194; }
+
+/* 図表 */
+.fig-wrap { margin: .6em 0; }
+.fig { margin: 0; border: 2px solid color-mix(in srgb, var(--c) 30%, #fff); border-radius: 12px; padding: .55em .7em .6em; background: #fcfcff; break-inside: avoid; }
+.fig-title { font-weight: 900; color: var(--c); font-size: .95em; margin-bottom: .35em; line-height: 1.5; }
+.fig figcaption { margin-top: .4em; font-size: .86em; color: #4b5070; line-height: 1.6; }
+.fg-svg { display: block; width: 100%; height: auto; max-height: 320px; font-family: inherit; }
+.fg-unit { font-size: .78em; color: #8a90b0; text-align: right; }
+.fg-flow { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .35em; }
+.fg-node { display: flex; align-items: center; gap: .4em; background: #fff; border: 2px solid var(--c); border-radius: 10px; padding: .2em .6em .2em .3em; font-weight: 700; line-height: 1.4; }
+.fg-node i { font-style: normal; background: var(--c); color: #fff; border-radius: 50%; width: 1.55em; height: 1.55em; display: grid; place-items: center; font-size: .8em; flex: 0 0 auto; }
+.fg-arrow { color: var(--c); font-size: .75em; }
+.fg-tl { list-style: none; margin: 0; padding: 0 0 0 1em; border-left: 3px solid color-mix(in srgb, var(--c) 40%, #fff); display: grid; gap: .4em; }
+.fg-tl li { position: relative; display: flex; gap: .6em; line-height: 1.5; }
+.fg-tl li::before { content: ""; position: absolute; left: -1.38em; top: .5em; width: .6em; height: .6em; border-radius: 50%; background: var(--c); }
+.fg-tl b { color: var(--c); min-width: 3.6em; flex: 0 0 auto; }
+.fg-tree { display: grid; gap: .45em; }
+.fg-root { justify-self: center; background: var(--c); color: #fff; font-weight: 900; border-radius: 99px; padding: .2em 1em; }
+.fg-kids { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5em, 1fr)); gap: .4em; }
+.fg-kid { border: 2px solid var(--k); border-radius: 10px; padding: .3em .5em; display: grid; gap: .15em; align-content: start; line-height: 1.45; }
+.fg-kid b { color: var(--k); }
+.fg-kid span { font-size: .88em; background: color-mix(in srgb, var(--k) 10%, #fff); border-radius: 6px; padding: 0 .4em; }
+.fg-cmp { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: .4em; }
+.fg-cmp > div { border: 2px solid var(--k); border-radius: 10px; overflow: hidden; }
+.fg-cmp h5 { margin: 0; background: var(--k); color: #fff; padding: .2em .5em; font-size: .95em; }
+.fg-cmp ul { margin: 0; padding: .3em .5em .4em 1.4em; font-size: .92em; line-height: 1.55; }
+.fg-pie { display: flex; align-items: center; gap: .7em; }
+.fg-pie .fg-svg { width: 42%; flex: 0 0 auto; }
+.fg-pie ul { list-style: none; margin: 0; padding: 0; font-size: .9em; display: grid; gap: .2em; line-height: 1.5; }
+.fg-pie li i { display: inline-block; width: .8em; height: .8em; border-radius: 3px; margin-right: .4em; }
+.fg-pie li small { color: #8a90b0; }
+.fg-mx { display: grid; grid-template-columns: auto 1fr; gap: .3em; }
+.fg-my { grid-column: 1; grid-row: 1; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; font-weight: 800; color: #4b5070; font-size: .9em; }
+.fg-mg { grid-column: 2; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: .3em; }
+.fg-mg > div { background: color-mix(in srgb, var(--k) 14%, #fff); border: 2px solid var(--k); border-radius: 10px; padding: .5em .4em; text-align: center; font-weight: 700; min-height: 3.4em; display: grid; place-items: center; line-height: 1.45; }
+.fg-mxl { grid-column: 2; text-align: center; font-weight: 800; color: #4b5070; font-size: .9em; }
+
+/* 全資料まとめ */
+.book-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; border-radius: 18px; padding: 12px 14px; margin: 0 0 12px; box-shadow: var(--shadow); border: 2px solid #e0e4f7; color: var(--ink); }
+.book-card .bk-ic { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--brand), var(--accent)); flex: 0 0 auto; }
+.book-card .bk-ic .ic { width: 22px; height: 22px; }
+.book-card .bk-tx { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.book-card .bk-tx b { font-size: 15px; }
+.book-card .bk-tx small { color: var(--muted); font-weight: 700; font-size: 12px; line-height: 1.5; }
+.book-card > .ic { width: 20px; height: 20px; color: var(--muted); flex: 0 0 auto; }

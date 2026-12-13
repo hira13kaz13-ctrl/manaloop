@@ -10,6 +10,7 @@ pre{background:#f5f5f8;padding:8px;overflow:auto;font-size:12px;max-height:260px
 <div id="out"></div>
 <script src="../js/util.js"></script>
 <script src="../js/quality.js"></script>
+<script src="../js/figure.js"></script>
 <script src="../js/ai.js"></script>
 <script src="../js/gen.js"></script>
 <script src="mock-ai.js"></script>
@@ -74,6 +75,28 @@ async function run() {
   T('正誤: 答えが文字列でも読める', normalizeQuestion({ type: 'tf', q: '正しい。', answer: '誤り' })?.answer === 1);
   T('穴埋め: （　）+answer 形式を救済', normalizeQuestion({ type: 'cloze', q: '分散の平方根は（　）である。', answer: '標準偏差' })?.blanks?.[0]?.[0] === '標準偏差');
 
+  /* ---------- 図表 ---------- */
+  H('図表 (Figure)');
+  T('flow: 正常', !!Figure.normalize({ type: 'flow', nodes: ['A', 'B', 'C'] }));
+  T('flow: 1ノードは不可', Figure.normalize({ type: 'flow', nodes: ['A'] }) === null);
+  T('未知のtypeは不可', Figure.normalize({ type: 'hack', nodes: ['A', 'B'] }) === null);
+  T('bar: 数値でない値は除外して2件未満なら不可', Figure.normalize({ type: 'bar', labels: ['a', 'b'], values: ['x', 3] }) === null);
+  T('bar: 正常', Figure.normalize({ type: 'bar', labels: ['a', 'b'], values: [1, '2.5'] })?.values?.[1] === 2.5);
+  T('line: 系列長が違うと不可', Figure.normalize({ type: 'line', labels: ['1', '2', '3'], series: [{ name: 'x', values: [1, 2] }] }) === null);
+  T('pie: 0以下は除外', Figure.normalize({ type: 'pie', labels: ['a', 'b', 'c'], values: [3, 0, 2] })?.labels?.length === 2);
+  T('HTMLは本文を実体参照に直す', !/<script/i.test(Figure.html({ type: 'flow', nodes: ['<script>alert(1)<\/script>', 'B'] })));
+  for (const t of ['flow', 'cycle', 'bar', 'line', 'pie', 'timeline', 'tree', 'compare', 'matrix']) {
+    const spec = { flow: { nodes: ['a', 'b', 'c'] }, cycle: { nodes: ['a', 'b', 'c', 'd'] }, bar: { labels: ['a', 'b'], values: [1, 2] }, line: { labels: ['1', '2', '3'], series: [{ name: 's', values: [1, 3, 2] }] },
+      pie: { labels: ['a', 'b'], values: [1, 2] }, timeline: { events: [{ when: '1900', text: 'x' }, { when: '1950', text: 'y' }] }, tree: { root: 'r', children: [{ label: 'a', children: ['x'] }, 'b'] },
+      compare: { columns: [{ title: 'A', items: ['x'] }, { title: 'B', items: ['y'] }] }, matrix: { cells: ['1', '2', '3', '4'], x: 'x', y: 'y' } }[t];
+    T(`描画: ${t}`, /<figure/.test(Figure.html({ type: t, ...spec })));
+  }
+  const evil = '<svg viewBox="0 0 100 100" onload="alert(1)"><script>alert(1)<\/script><image href="http://x/y.png"/><rect x="1" y="1" width="50" height="50" fill="red" onclick="alert(2)" style="x:y"/><circle cx="5" cy="5" r="3" fill="url(http://evil)"/><text x="5" y="9">安全</text></svg>';
+  const clean = Figure.sanitizeSVG(evil);
+  T('SVG: script/image/on*/style/外部urlを除去', clean && !/script|onload|onclick|image|href|style|http/i.test(clean), clean);
+  T('SVG: 許可した要素は残る', /<rect/.test(clean) && /<text/.test(clean) && /安全/.test(clean));
+  T('SVG: svg以外は拒否', Figure.sanitizeSVG('<div>x</div>') === '');
+
   /* ---------- パイプライン ---------- */
   async function newCourse() {
     const plan = await genPlan({ goal: 'x', intensity: 'standard', sources: [{ kind: 'text', name: 't', text: 'あ' }] });
@@ -105,6 +128,7 @@ async function run() {
       await genPartA(c, 0);
       const k = c.cours[0];
       T('Input① 生成', k.in1.sections.length >= 3, 'sections=' + k.in1.sections.length);
+      T('図表: 正しい図は残り、壊れた図は捨てられる', k.in1.sections[0].figure?.type === 'flow' && k.in1.sections[1].figure === null, JSON.stringify(k.in1.sections.slice(0, 2).map(s => s.figure && s.figure.type)));
       T('学習テキストの崩れ(改行/引用符)を修復', typeof k.in1.lead === 'string' && k.in1.lead.length > 0);
       checkTest('ミニテスト', k.in1, k.in1.test, k.qa.mini);
       k.progress.mini = { correct: 5, total: 8, wrongIds: [k.in1.test[0].id] };

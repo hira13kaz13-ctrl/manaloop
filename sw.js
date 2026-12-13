@@ -2,12 +2,12 @@
    ・アプリ本体を事前にキャッシュ → 2回目以降はオフラインでも起動
    ・同一オリジンは「ネットワーク優先（3秒で諦めてキャッシュ）」→ 更新はすぐ反映、電波が弱くても遅くならない
    ・外部（AIのAPIなど）には一切介入しない */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `manaloop-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
-  'js/util.js', 'js/quality.js', 'js/ai.js', 'js/gen.js', 'js/demo.js', 'js/pwa.js', 'js/app.js',
+  'js/util.js', 'js/quality.js', 'js/figure.js', 'js/ai.js', 'js/gen.js', 'js/demo.js', 'js/pwa.js', 'js/app.js',
   'js/vendor/mammoth.browser.min.js',
 ];
 

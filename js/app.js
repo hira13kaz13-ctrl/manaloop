@@ -263,6 +263,7 @@ function route() {
     if (!p[2]) return viewCourse(c);
     if (p[2] === 'final') return viewTest(c, null, 'final');
     if (p[2] === 'drill') return viewTest(c, null, 'drill');
+    if (p[2] === 'all') return viewBook(c);
     if (p[2] === 'k') {
       const k = +p[3];
       if (!c.cours[k]) return go('/c/' + c.id);
@@ -595,6 +596,7 @@ function viewCourse(c) {
       </div>
     </section>
     ${weakCourseHTML(c)}
+    ${bookCardHTML(c)}
     ${c.cours.map((k, i) => courCard(c, k, i)).join('')}
     <div class="cour final ${done ? '' : 'locked'}">
       <button class="cour-head" ${done ? `data-go="/c/${c.id}/final"` : 'disabled'}>
@@ -606,6 +608,14 @@ function viewCourse(c) {
     </div>
   </div>`;
   bindFolds(v);
+}
+function bookCardHTML(c) {
+  const n = c.cours.reduce((m, k) => m + (k.in1 ? 1 : 0) + (k.in2 ? 1 : 0), 0);
+  if (!n) return '';
+  return `<button class="book-card" data-go="/c/${c.id}/all">
+    <span class="bk-ic">${ic('book')}</span>
+    <span class="bk-tx"><b>全資料をA4でまとめて読む</b><small>これまでに作成した Input ${n}件を1冊に統合（2段組み・図表つき）</small></span>
+    ${ic('chevR')}</button>`;
 }
 function weakCourseHTML(c) {
   const w = weakPoints(c);
@@ -651,10 +661,10 @@ function courCard(c, k, i) {
 /* ================= 学習テキスト（A4リーダー） ================= */
 const PAGE_W = 794, PAGE_H = 1123;   // A4 (96dpi)
 
-function ptRow(p, pr) {
+function ptRow(p, pr, k = 0) {
   const st = pr.points[p.id] || 0;
   const weak = pr.weak[p.id];
-  return `<div class="pt ${weak ? 'weak' : ''}" data-pid="${p.id}" data-st="${st}">
+  return `<div class="pt ${weak ? 'weak' : ''}" data-pid="${p.id}" data-k="${k}" data-st="${st}">
     <div class="pt-text">${mdInline(esc(p.text))}${weak ? '<span class="tag-weak">テストで誤答</span>' : ''}</div>
     <div class="pt-btns"><button data-v="3" class="ok" aria-label="理解した">○</button><button data-v="2" class="mid" aria-label="あいまい">△</button><button data-v="1" class="ng" aria-label="まだ">×</button></div>
   </div>`;
@@ -662,66 +672,73 @@ function ptRow(p, pr) {
 
 /** 学習テキストを「ブロック」に分解する。A4ではブロック単位でページに詰め、画面幅モードでは連続表示する。
     data-a はブロックの位置ID（読書位置の保存・復元に使う） */
-function docBlocks(d, di, key, k, cour, extraHead = '') {
-  const pr = cour.progress, out = [];
-  out.push({ di, keep: true, newPage: di > 0, html: `<header class="paper-head blk" data-a="d${di}h">
+function docBlocks(d, di, key, k, cour, extraHead = '', opt = {}) {
+  const pr = cour.progress, out = [], st = `style="--c:${cour.color}"`;
+  out.push({ di, keep: true, span: !opt.book, newPage: di > 0 && !opt.book, html: `<header class="paper-head blk ${opt.book ? 'inbook' : ''}" data-a="d${di}h" ${st}>
       <div class="paper-kicker">COUR ${k + 1} · ${key === 'in1' ? 'INPUT① 基礎' : 'INPUT② 発展'}</div>
       <h1>${esc(d.title || cour.title)}</h1>
       ${d.lead ? `<p class="lead">${esc(d.lead)}</p>` : ''}${extraHead}
     </header>` });
   d.sections.forEach((s, si) => {
-    out.push({ di, keep: true, html: `<div class="psec blk" data-a="d${di}s${si}"><h2 id="sec-${di}-${si}"><span class="num">${si + 1}</span><span>${esc(s.heading)}</span></h2></div>` });
-    renderMD(s.body, true).forEach((h, bi) => out.push({ di, keep: /^<h4/.test(h), html: `<div class="md blk" data-a="d${di}s${si}b${bi}">${h}</div>` }));
+    out.push({ di, keep: true, html: `<div class="psec blk" data-a="d${di}s${si}" ${st}><h2 id="sec-${di}-${si}"><span class="num">${si + 1}</span><span>${esc(s.heading)}</span></h2></div>` });
+    renderMD(s.body, true).forEach((h, bi) => out.push({ di, keep: /^<h4/.test(h), html: `<div class="md blk" data-a="d${di}s${si}b${bi}" ${st}>${h}</div>` }));
+    const fg = s.figure ? Figure.html(s.figure) : '';
+    if (fg) out.push({ di, html: `<div class="fig-wrap blk" data-a="d${di}s${si}f" ${st}>${fg}</div>` });
     if (s.points.length) {
-      out.push({ di, html: `<div class="psec blk" data-a="d${di}s${si}c"><div class="checks"><div class="checks-title">${ic('check')} チェックポイント<small>○理解 △あいまい ×まだ</small></div>
-        ${s.points.map(p => ptRow(p, pr)).join('')}</div></div>` });
+      out.push({ di, html: `<div class="psec blk" data-a="d${di}s${si}c" ${st}><div class="checks"><div class="checks-title">${ic('check')} チェックポイント<small>○理解 △あいまい ×まだ</small></div>
+        ${s.points.map(p => ptRow(p, pr, k)).join('')}</div></div>` });
     }
   });
   return out;
 }
 
-/** ブロックをA4ページ（794×1123px）に詰める。画面外で高さを測ってから、できあがったページを返す */
+/** ブロックをA4ページ（794×1123px・2段組み）に詰める。画面外で高さを測ってから、できあがったページを返す。
+    タイトル（span）はページ上部に全幅で置き、本文は左段→右段→次のページの順に流す */
 function paginate(blocks, labels, color) {
   const host = document.createElement('div');
   host.className = 'papers paginate-host';
   host.style.cssText = `position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;width:${PAGE_W}px;--pw:${PAGE_W}px;--c:${color}`;
   document.body.appendChild(host);
   const sheets = [];
-  const mk = di => {
-    const s = document.createElement('article');
-    s.className = 'paper sheet';
-    s.dataset.di = di;
-    const b = document.createElement('div');
-    b.className = 'sheet-body';
-    s.appendChild(b);
-    host.appendChild(s);
-    sheets.push(s);
-    return b;
+  let sheet = null, ci = 0;
+  const newSheet = di => {
+    const sh = document.createElement('article');
+    sh.className = 'paper sheet';
+    sh.dataset.di = di;
+    sh.innerHTML = '<div class="sheet-body"><div class="sheet-top"></div><div class="cols"><div class="col"></div><div class="col"></div></div></div>';
+    host.appendChild(sh);
+    sheets.push(sh);
+    sheet = sh; ci = 0;
   };
-  const over = b => b.scrollHeight > b.clientHeight + 1;
+  const colOf = () => sheet.querySelectorAll('.col')[ci];
+  const nextCol = di => { if (ci === 0) ci = 1; else newSheet(di); };
+  const over = el => el.scrollHeight > el.clientHeight + 1;
   const tmp = document.createElement('div');
-  let body = null;
+  let forceNew = false;
   for (const blk of blocks) {
     tmp.innerHTML = blk.html;
     const el = tmp.firstElementChild;
     if (blk.keep) el.dataset.keep = '1';
-    if (!body || blk.newPage) body = mk(blk.di);
-    body.appendChild(el);
-    if (over(body) && body.children.length > 1) {
-      // 入りきらない → 次のページへ。見出しだけがページ末に残らないよう、直前の見出しも一緒に送る
+    if (!sheet || blk.newPage || forceNew) { newSheet(blk.di); forceNew = false; }
+    if (blk.span && ci === 0 && !colOf().children.length) { sheet.querySelector('.sheet-top').appendChild(el); continue; }
+    let col = colOf();
+    col.appendChild(el);
+    if (over(col) && col.children.length > 1) {
+      // 入りきらない → 次の段（次のページ）へ。見出しだけが段末に残らないよう、直前の見出しも一緒に送る
       const move = [el];
       let prev = el.previousElementSibling;
-      while (prev && prev.dataset.keep === '1' && prev !== body.firstElementChild) { move.unshift(prev); prev = prev.previousElementSibling; }
-      body = mk(blk.di);
-      move.forEach(m => body.appendChild(m));
+      while (prev && prev.dataset.keep === '1' && prev !== col.firstElementChild) { move.unshift(prev); prev = prev.previousElementSibling; }
+      nextCol(blk.di);
+      col = colOf();
+      move.forEach(m => col.appendChild(m));
     }
-    if (over(body)) body.parentElement.classList.add('tall');   // 1ブロックでA4を超える（長い表など）は、そのページだけ縦に伸ばす
+    if (over(col)) { col.closest('.sheet').classList.add('tall'); forceNew = true; }   // 1ブロックで段を超える（長い表など）は、そのページだけ縦に伸ばす
   }
-  sheets.forEach((s, i) => {
+  sheets.forEach((sh, i) => {
     const f = document.createElement('footer');
     f.className = 'sheet-foot';
-    f.innerHTML = `<span>${esc(labels[s.dataset.di] || '')}</span><span>${i + 1} / ${sheets.length}</span>`;
-    s.appendChild(f);
+    f.innerHTML = `<span>${esc(labels[sh.dataset.di] || '')}</span><span>${i + 1} / ${sheets.length}</span>`;
+    sh.appendChild(f);
   });
   return { sheets, host };
 }
@@ -749,11 +766,9 @@ async function viewInput(c, k, kind) {
   if (kind === 'review' && (pr.step < 4 || !cour.in2)) return go(base);
   if (rid !== App.routeId) return;
 
-  const docs = kind === 'in1' ? [['in1', cour.in1]] : kind === 'in2' ? [['in2', cour.in2]] : [['in1', cour.in1], ['in2', cour.in2]];
+  const docsSel = kind === 'in1' ? [['in1', cour.in1]] : kind === 'in2' ? [['in2', cour.in2]] : [['in1', cour.in1], ['in2', cour.in2]];
   const label = { in1: 'Input① 基礎', in2: 'Input② 発展', review: '復習（Input①＋②）' }[kind];
   const nextLabel = { in1: 'ミニテストへ', in2: '本テストへ', review: '復習テストへ' }[kind];
-  setBar({ title: `第${k + 1}クール ${cour.title}`, sub: label, back: base, actions: [{ icon: 'list', label: '目次', onClick: () => openToc() }] });
-
   const weakN = Object.keys(pr.weak).length;
   const last = pr.lastReview || pr.main;
   const rv = cour.review;
@@ -762,12 +777,75 @@ async function viewInput(c, k, kind) {
     ${weakN ? '（<span class="tag-weak">テストで誤答</span> を重点的に）' : ''}
     ${rv?.due ? `<span class="rv-due">${ic('clock')} 次回 ${fmtDate(rv.due)}（${dueLabel(rv.due)}）<button class="btn sm" data-resched>日程変更</button></span>` : ''}</div>` : '';
 
-  const labels = docs.map(([key]) => `COUR ${k + 1} · ${key === 'in1' ? 'INPUT① 基礎' : 'INPUT② 発展'}`);
-  const blocks = docs.flatMap(([key, d], di) => docBlocks(d, di, key, k, cour, di === 0 ? reviewHead : ''));
+  return mountDocs(c, {
+    items: docsSel.map(([key, d]) => ({ key, d, k, cour })),
+    kind, pr, color: cour.color, reviewHead, nextLabel, confirmRest: true,
+    bar: { title: `第${k + 1}クール ${cour.title}`, sub: label, back: base },
+    getPos: () => pr.pos?.[kind],
+    setPos: p => { (pr.pos ||= {})[kind] = p; },
+    legacyScroll: () => pr.scroll?.[kind],
+    async onNext() {
+      if (kind === 'in1') { pr.step = Math.max(pr.step, 1); await saveCourse(c); go(`${base}/k/${k}/mini`); }
+      else if (kind === 'in2') { pr.step = Math.max(pr.step, 3); await saveCourse(c); go(`${base}/k/${k}/main`); }
+      else go(`${base}/k/${k}/rtest`);
+    },
+    async onResched(savePos) {
+      const days = await modal({
+        title: '次回の復習日を変更',
+        body: `<p class="muted small">現在の予定: ${rv?.due ? `${fmtDate(rv.due)}（${dueLabel(rv.due)}）` : '未設定'}</p>`,
+        buttons: [...[['今日', 0], ['明日', 1], ['3日後', 3], ['1週間後', 7], ['2週間後', 14], ['1か月後', 30]].map(([l, d]) => ({ label: l, value: d })), { label: 'キャンセル', value: null }],
+      });
+      if (days == null) return;
+      setReviewIn(cour, days);
+      savePos();
+      await saveCourse(c);
+      toast(`次回の復習を ${fmtDate(cour.review.due)}（${dueLabel(cour.review.due)}）にしました`);
+      route();
+    },
+  });
+}
+
+/** コースの Input 資料を「全部まとめて」A4で読む */
+function viewBook(c) {
+  const items = [];
+  c.cours.forEach((cour, k) => {
+    if (cour.in1) items.push({ key: 'in1', d: cour.in1, k, cour });
+    if (cour.in2) items.push({ key: 'in2', d: cour.in2, k, cour });
+  });
+  if (!items.length) { toast('まだ学習テキストがありません。クールを進めると追加されます'); return go('/c/' + c.id); }
+  const secN = items.reduce((n, it) => n + it.d.sections.length, 0);
+  const ptN = items.reduce((n, it) => n + it.d.sections.reduce((m, s) => m + s.points.length, 0), 0);
+  const color = c.cours[items[0].k].color;
+  const cover = { di: 0, keep: true, span: true, html: `<header class="paper-head blk" data-a="d0cover" style="--c:${color}">
+      <div class="paper-kicker">全資料まとめ</div>
+      <h1>${esc(c.title)}</h1>
+      ${c.goal ? `<p class="lead">${esc(c.goal)}</p>` : ''}
+      <div class="book-meta">${new Set(items.map(it => it.k)).size}クール ／ ${secN}セクション ／ チェックポイント${ptN}個</div>
+    </header>` };
+  return mountDocs(c, {
+    items, kind: 'book', book: true, cover, color, confirmRest: false, nextLabel: 'コースに戻る',
+    bar: { title: '全資料まとめ', sub: c.title, back: '/c/' + c.id },
+    labels: items.map(() => `${c.title}（全資料）`),
+    tocLabels: items.map(it => `第${it.k + 1}クール ${it.cour.title} ・ ${it.key === 'in1' ? 'Input①' : 'Input②'}`),
+    getPos: () => c.bookPos,
+    setPos: p => { c.bookPos = p; },
+    onNext: async () => go('/c/' + c.id),
+  });
+}
+
+/** 学習テキストのリーダー本体（クール単位・全資料まとめ 共通） */
+function mountDocs(c, cfg) {
+  const { items, kind } = cfg;
+  const docs = items.map(it => [it.key, it.d]);
+  const labels = cfg.labels || items.map(it => `COUR ${it.k + 1} · ${it.key === 'in1' ? 'INPUT① 基礎' : 'INPUT② 発展'}`);
+  const tocLabels = cfg.tocLabels || labels;
+  setBar({ ...cfg.bar, actions: [{ icon: 'list', label: '目次', onClick: () => openToc() }] });
+  const blocks = (cfg.cover ? [cfg.cover] : []).concat(items.flatMap((it, di) => docBlocks(it.d, di, it.key, it.k, it.cour, di === 0 ? (cfg.reviewHead || '') : '', { book: !!cfg.book })));
+  const progOf = k => c.cours[k].progress;
 
   const v = $('#view');
   v.className = 'v-reader';
-  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers" id="papers" style="--c:${cour.color}"></div></div></div>
+  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers" id="papers" style="--c:${cfg.color}"></div></div></div>
     <div class="pos-pill" id="posPill">
       <button data-nav="prev" aria-label="前へ">${ic('chevL')}</button>
       <button class="pp-main" data-nav="toc" aria-label="目次を開く"><span id="ppPos"></span><small id="ppSec"></small></button>
@@ -776,13 +854,13 @@ async function viewInput(c, k, kind) {
     <div class="readbar">
       ${zoomGroup()}
       <span class="rb-prog" id="rbProg"></span>
-      <button class="btn primary rb-next" id="rbNext">${nextLabel}${ic('chevR')}</button>
+      <button class="btn primary rb-next" id="rbNext">${cfg.nextLabel}${ic('chevR')}</button>
     </div>`;
 
-  const allPts = docs.flatMap(([, d]) => d.sections.flatMap(s => s.points));
+  const allPts = items.flatMap(it => it.d.sections.flatMap(s => s.points.map(p => ({ p, pr: it.cour.progress }))));
   const updateProg = () => {
-    const ok = allPts.filter(p => pr.points[p.id] === 3).length;
-    const set = allPts.filter(p => pr.points[p.id] > 0).length;
+    const ok = allPts.filter(x => x.pr.points[x.p.id] === 3).length;
+    const set = allPts.filter(x => x.pr.points[x.p.id] > 0).length;
     $('#rbProg').innerHTML = `<span><b>○ ${ok}</b>/${allPts.length}</span><small>${set < allPts.length ? `未確認 ${allPts.length - set}` : '確認済'}</small>`;
   };
   updateProg();
@@ -817,7 +895,7 @@ async function viewInput(c, k, kind) {
     const p = capture();
     if (!p) return;
     const r = reader(), max = r.scrollHeight - r.clientHeight;
-    (pr.pos ||= {})[kind] = { ...p, pct: max > 0 ? r.scrollTop / max : 0, at: Date.now() };
+    cfg.setPos({ ...p, pct: max > 0 ? r.scrollTop / max : 0, at: Date.now() });
     saveCourse(c);
   }
   const savePosSoon = debounce(doSavePos, 700);
@@ -835,11 +913,11 @@ async function viewInput(c, k, kind) {
       const pg = sh.indexOf($(`[data-a="${p.a}"]`, reader())?.closest('.sheet')) + 1;
       $('#ppPos').textContent = `p.${pg}/${sh.length}`;
     } else {
-      const total = docs.reduce((s, [, x]) => s + x.sections.length, 0);
-      const no = docs.slice(0, di).reduce((s, [, x]) => s + x.sections.length, 0) + Math.max(0, si) + 1;
+      const total = docs.reduce((n, [, x]) => n + x.sections.length, 0);
+      const no = docs.slice(0, di).reduce((n, [, x]) => n + x.sections.length, 0) + Math.max(0, si) + 1;
       $('#ppPos').textContent = `${no}/${total}`;
     }
-    $('#ppSec').textContent = si < 0 ? 'はじめに' : sec.heading;
+    $('#ppSec').textContent = si < 0 ? (cfg.book && di === 0 ? '表紙' : 'はじめに') : sec.heading;
   }
   let pillRaf = 0;
   const onScroll = () => { savePosSoon(); cancelAnimationFrame(pillRaf); pillRaf = requestAnimationFrame(updatePill); };
@@ -859,8 +937,9 @@ async function viewInput(c, k, kind) {
   function openToc() {
     const sh = sheets();
     const cur = secOf(capture()?.a);
-    const rows = docs.map(([key, d], di) => `<div class="toc-doc">${docs.length > 1 ? `<div class="toc-dh">${esc(labels[di])}</div>` : ''}
-      ${d.sections.map((s, si) => {
+    const rows = items.map((it, di) => `<div class="toc-doc">${items.length > 1 ? `<div class="toc-dh">${esc(tocLabels[di])}</div>` : ''}
+      ${it.d.sections.map((s, si) => {
+        const pr = it.cour.progress;
         const ok = s.points.filter(p => pr.points[p.id] === 3).length;
         const set = s.points.filter(p => pr.points[p.id] > 0).length;
         const pg = sh.length ? sh.indexOf(document.getElementById(`sec-${di}-${si}`)?.closest('.sheet')) + 1 : 0;
@@ -870,7 +949,6 @@ async function viewInput(c, k, kind) {
           ${s.points.length ? `<span class="tp ${ok === s.points.length ? 'all' : set ? 'some' : ''}">○${ok}/${s.points.length}</span>` : ''}</button>`;
       }).join('')}</div>`).join('');
     const m = $('#modal');
-    const sp = pr.pos?.[kind];
     m.innerHTML = `<div class="modal-card toc-card"><h3>${ic('list')} 目次${sh.length ? `<small>全${sh.length}ページ</small>` : ''}</h3>
       <div class="modal-body toc-body"><button class="toc-item top" data-top>${ic('up')}<span class="tt">いちばん上へ</span></button>${rows}</div>
       <div class="modal-btns"><button class="btn" data-x>閉じる</button></div></div>`;
@@ -883,13 +961,13 @@ async function viewInput(c, k, kind) {
     };
     const curBtn = $('.toc-item.cur', m);
     if (curBtn) curBtn.scrollIntoView({ block: 'center' });
-    void sp;
   }
 
   v.onclick = async e => {
     const b = e.target.closest('.pt-btns button');
     if (b) {
       const row = b.closest('.pt');
+      const pr = progOf(+row.dataset.k || 0);
       const val = +b.dataset.v;
       const nv = (pr.points[row.dataset.pid] || 0) === val ? 0 : val;
       pr.points[row.dataset.pid] = nv;
@@ -903,34 +981,22 @@ async function viewInput(c, k, kind) {
       if (nav.dataset.nav === 'toc') openToc(); else step(nav.dataset.nav === 'next' ? 1 : -1);
       return;
     }
-    if (e.target.closest('[data-resched]')) {
-      const days = await modal({
-        title: '次回の復習日を変更',
-        body: `<p class="muted small">現在の予定: ${rv?.due ? `${fmtDate(rv.due)}（${dueLabel(rv.due)}）` : '未設定'}</p>`,
-        buttons: [...[['今日', 0], ['明日', 1], ['3日後', 3], ['1週間後', 7], ['2週間後', 14], ['1か月後', 30]].map(([l, d]) => ({ label: l, value: d })), { label: 'キャンセル', value: null }],
-      });
-      if (days == null) return;
-      setReviewIn(cour, days);
-      doSavePos();
-      await saveCourse(c);
-      toast(`次回の復習を ${fmtDate(cour.review.due)}（${dueLabel(cour.review.due)}）にしました`);
-      route();
-    }
+    if (e.target.closest('[data-resched]')) await cfg.onResched?.(doSavePos);
   };
   $('#rbNext').onclick = async () => {
-    const rest = allPts.filter(p => !(pr.points[p.id] > 0)).length;
-    if (rest && !(await confirmBox('未確認のポイントがあります', `${rest}個のポイントの理解度が未チェックです。このままテストへ進みますか？`, '進む'))) return;
-    if (kind === 'in1') { pr.step = Math.max(pr.step, 1); await saveCourse(c); go(`${base}/k/${k}/mini`); }
-    else if (kind === 'in2') { pr.step = Math.max(pr.step, 3); await saveCourse(c); go(`${base}/k/${k}/main`); }
-    else go(`${base}/k/${k}/rtest`);
+    if (cfg.confirmRest) {
+      const rest = allPts.filter(x => !(x.pr.points[x.p.id] > 0)).length;
+      if (rest && !(await confirmBox('未確認のポイントがあります', `${rest}個のポイントの理解度が未チェックです。このままテストへ進みますか？`, '進む'))) return;
+    }
+    await cfg.onNext();
   };
 
-  mountReader(c, pr, kind, {
+  mountReader(c, cfg.pr || null, kind, {
     capture, restore, onScroll,
     render(a4) {
       const papers = $('#papers');
       if (a4) {
-        const { sheets: sh, host } = paginate(blocks, labels, cour.color);
+        const { sheets: sh, host } = paginate(blocks, labels, cfg.color);
         papers.replaceChildren(...sh);
         host.remove();
       } else {
@@ -938,12 +1004,13 @@ async function viewInput(c, k, kind) {
       }
     },
     onReady() {
-      const sp = pr.pos?.[kind];
+      const sp = cfg.getPos?.();
       let resumed = false;
+      const ls = cfg.legacyScroll?.();
       if (sp && sp.pct > 0.02) resumed = restore(sp);
-      else if (!sp && pr.scroll?.[kind] > 0.02) {
+      else if (!sp && ls > 0.02) {
         const r = reader();
-        r.scrollTop = pr.scroll[kind] * (r.scrollHeight - r.clientHeight);
+        r.scrollTop = ls * (r.scrollHeight - r.clientHeight);
         resumed = true;
       }
       updatePill();

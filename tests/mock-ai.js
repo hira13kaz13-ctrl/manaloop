@@ -28,6 +28,8 @@ function mockDoc(prefix, nSec, nPts) {
       heading: `${prefix}セクション${i + 1}`,
       body: `${ts.map(t => `**${t}**はデータ分析で重要な概念である。`).join('\n')}\n\n- ${ts[0]}と${ts[1]}の違いを押さえる\n\n> 補足: 例を使って確認する。\n\n| 項目 | 内容 |\n|---|---|\n| ${ts[2]} | 説明 |`,
       points: Array.from({ length: nPts }, (_, j) => `**${ts[j % 4]}**は概念${i + 1}-${j + 1}を表す`),
+      // 図表は任意。先頭は正しい図、2番目は壊れた図(捨てられるべき)、あとは null
+      figure: i === 0 ? { type: 'flow', title: '流れ', nodes: [ts[0], ts[1], ts[2]] } : i === 1 ? { type: 'bar', labels: ['a'], values: ['x'] } : null,
     });
   }
   return { input: { title: `${prefix}テキスト`, lead: '導入です。', sections } };
