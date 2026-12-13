@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "name": "ManaLoop（マナループ）- なんでも学習サポーター",
+  "short_name": "ManaLoop",
+  "description": "資料（PDF・写真・Word）から、学習テキスト→テスト→復習のコースをAIが作る学習アプリ。オフラインでも復習できます。",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eef1fb",
+  "theme_color": "#4f46e5",
+  "lang": "ja",
+  "dir": "ltr",
+  "categories": ["education", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "新しい学びを始める", "short_name": "新規作成", "url": "./#/new", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "設定", "short_name": "設定", "url": "./#/settings", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

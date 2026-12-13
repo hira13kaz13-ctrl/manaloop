@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>ManaLoop QA</title>
+<style>
+body{font:14px/1.6 system-ui,"Yu Gothic UI",sans-serif;margin:16px;max-width:980px}
+.ok{color:#15803d}.ng{color:#b91c1c;font-weight:700}h2{margin:18px 0 4px;font-size:16px;border-bottom:2px solid #ddd}
+pre{background:#f5f5f8;padding:8px;overflow:auto;font-size:12px;max-height:260px}
+</style></head><body>
+<h1>ManaLoop 生成パイプライン QA（モックAI）</h1>
+<p>AIの典型的な失敗（途切れ・JSON崩れ・網羅漏れ・重複・答えの漏洩 など）を再現し、検査・修復・分割生成が働くか確認します。</p>
+<div id="out"></div>
+<script src="../js/util.js"></script>
+<script src="../js/quality.js"></script>
+<script src="../js/ai.js"></script>
+<script src="../js/gen.js"></script>
+<script src="mock-ai.js"></script>
+<script>
+const out = document.getElementById('out');
+let fails = 0, passes = 0, section = null;
+const H = t => { section = document.createElement('div'); section.innerHTML = `<h2>${t}</h2>`; out.appendChild(section); };
+const T = (name, cond, detail = '') => {
+  (cond ? passes++ : fails++);
+  const p = document.createElement('div'); p.className = cond ? 'ok' : 'ng';
+  p.textContent = `${cond ? '✔' : '✘'} ${name}${!cond && detail ? ' — ' + detail : ''}`;
+  section.appendChild(p);
+};
+const dump = (label, obj) => { const d = document.createElement('details'); d.innerHTML = `<summary>${label}</summary><pre></pre>`; d.querySelector('pre').textContent = JSON.stringify(obj, null, 1); section.appendChild(d); };
+
+Settings.keys.gemini = 'mock'; Settings.provider = 'gemini'; Settings.verifyCloze = true;
+
+function pj(s) { try { return parseJSONLoose(s); } catch (e) { return { err: e.message }; } }
+
+async function run() {
+  /* ---------- JSON修復 ---------- */
+  H('JSON修復 (repairJSON / parseJSONLoose)');
+  T('通常のJSON', pj('{"a":[1,2]}').value?.a?.length === 2);
+  T('コードフェンス', pj('```json\n{"a":1}\n```').value?.a === 1);
+  T('前置き付き', pj('はい、こちらです。\n{"a":1}').value?.a === 1);
+  T('末尾カンマ', pj('{"a":[1,2,],}').value?.a?.length === 2);
+  T('文字列内の生改行', pj('{"a":"x\ny"}').value?.a === 'x\ny');
+  T('不正なバックスラッシュ', pj('{"a":"\\(x\\)"}').value?.a === '\\(x\\)');
+  T('エスケープ漏れの"', pj('{"a":"彼は"はい"と言った","b":1}').value?.a === '彼は"はい"と言った' && pj('{"a":"彼は"はい"と言った","b":1}').value?.b === 1);
+  const tr = pj('{"test":[{"q":"一"},{"q":"二"},{"q":"三三三');
+  T('途中で切れたJSONから完結部分を救出', tr.value?.test?.length === 2 && tr.complete === false, JSON.stringify(tr));
+  const tr2 = pj('{"input":{"sections":[{"heading":"A","points":["x","y"]},{"heading":"B","points":["z');
+  T('入れ子の途中切れ', tr2.value?.input?.sections?.length >= 1 && tr2.value.input.sections[0].points.length === 2 && tr2.complete === false, JSON.stringify(tr2));
+  T('完全に壊れたものはエラー', !!pj('これはJSONではありません').err);
+
+  /* ---------- 品質ユーティリティ ---------- */
+  H('品質ユーティリティ (Quality)');
+  const valid = new Map([['A1-1', '平均値は合計をデータ数で割った値'], ['B2-3', '標準偏差は分散の平方根'], ['2:B1-3', '正規分布の性質'], ['1:A1-3', '中央値は真ん中の値']]);
+  T('ID: 小文字', Quality.resolvePoint('a1-1', valid) === 'A1-1');
+  T('ID: 全角ハイフン', Quality.resolvePoint('B2－3', valid) === 'B2-3');
+  T('ID: 「第1クール A1-1」', Quality.resolvePoint('第1クール A1-1', valid) === 'A1-1');
+  T('ID: 複数併記は先頭', Quality.resolvePoint('B2-3, A1-1', valid) === 'B2-3');
+  T('ID: 最終 "2:B1-3"', Quality.resolvePoint('2:B1-3', valid) === '2:B1-3');
+  T('ID: クール番号なし→一意なら補完', Quality.resolvePoint('B1-3', valid) === '2:B1-3');
+  T('ID: 不明は本文類似で推定', Quality.resolvePoint('???', valid, '標準偏差とは分散の平方根である') === 'B2-3');
+  T('ID: 無関係は空', Quality.resolvePoint('???', valid, 'まったく別の内容のお話') === '');
+  T('fold: カナ/ひらがな/長音', Quality.fold('コンピューター') === Quality.fold('こんぴゅうた') || Quality.fold('コンピュータ') === Quality.fold('コンピューター'));
+  T('fold: 小数点とマイナスを保持', Quality.fold('1.5') !== Quality.fold('15') && Quality.fold('-3') !== Quality.fold('3'));
+  T('穴埋め: 答えの漏洩を検出', Quality.clozeIssues('平均値は合計をデータ数で割ったもので、平均値を{{平均値}}という。', [['平均値']]).hard.length > 0);
+  T('穴埋め: 空欄4つは不可', Quality.clozeIssues('{{a1}}と{{b2}}と{{c3}}と{{d4}}は何か説明しなさい、という長めの文章です。', [['a1'], ['b2'], ['c3'], ['d4']]).hard.length > 0);
+  T('穴埋め: 隣接空欄は不可', Quality.clozeIssues('この値は{{平均}}{{値}}として知られる統計的な要約の指標です。', [['平均'], ['値']]).hard.length > 0);
+  T('穴埋め: 正常な問題は通る', Quality.clozeIssues('データを小さい順に並べたとき、ちょうど真ん中にくる値を{{中央値}}という。', [['中央値']]).hard.length === 0);
+  const dq = normalizeTest([
+    { type: 'cloze', q: 'データを小さい順に並べたとき、ちょうど真ん中にくる値を{{中央値}}という。', point: 'A1-1' },
+    { type: 'cloze', q: 'データを小さい順に並べたとき、ちょうど真ん中にくる値を{{メジアン}}という。', point: 'A1-1' },
+    { type: 'single', q: '分散の平方根はどれ？', choices: ['標準偏差', '偏差', '範囲', '分散'], answer: 0, point: 'A1-2' },
+  ]);
+  const dd = Quality.dedupe(dq);
+  T('重複: 同文の穴埋めを除去', dd.kept.length === 2 && dd.removed.length === 1, `kept=${dd.kept.length}`);
+  T('選択肢の重複は不可', normalizeQuestion({ type: 'single', q: 'x?', choices: ['A', 'a', 'B', 'C'], answer: 0 }) === null);
+  T('4択: 答えが "B" 表記でも読める', normalizeQuestion({ type: 'single', q: 'どれ？', choices: ['甲', '乙', '丙', '丁'], answer: 'B' }) !== null);
+  T('正誤: 答えが文字列でも読める', normalizeQuestion({ type: 'tf', q: '正しい。', answer: '誤り' })?.answer === 1);
+  T('穴埋め: （　）+answer 形式を救済', normalizeQuestion({ type: 'cloze', q: '分散の平方根は（　）である。', answer: '標準偏差' })?.blanks?.[0]?.[0] === '標準偏差');
+
+  /* ---------- パイプライン ---------- */
+  async function newCourse() {
+    const plan = await genPlan({ goal: 'x', intensity: 'standard', sources: [{ kind: 'text', name: 't', text: 'あ' }] });
+    return { id: uid(), ...plan, intensity: 'standard', createdAt: Date.now(), updatedAt: Date.now(), final: null, finalProgress: { session: null, results: [] } };
+  }
+  const allPoints = d => d.sections.flatMap(s => s.points.map(p => p.id));
+  const checkTest = (label, doc, test, qa, { termsRequired = true } = {}) => {
+    const ids = new Set(test.map(q => q.point));
+    const missing = allPoints(doc).filter(id => !ids.has(id));
+    T(`${label}: 全チェックポイントを網羅`, missing.length === 0, 'missing=' + missing.join(','));
+    T(`${label}: qa.points.missing = 0`, qa.points.missing === 0, JSON.stringify(qa.points));
+    if (termsRequired) T(`${label}: 重要語の穴埋め 100%`, qa.terms.missing === 0, JSON.stringify(qa.terms));
+    const sigs = test.map(Quality.signature);
+    let dupPair = null;
+    for (let i = 0; i < test.length && !dupPair; i++) for (let j = i + 1; j < test.length; j++) if (test[i].type === test[j].type && Quality.sim(sigs[i], sigs[j]) > 0.9) { dupPair = [i, j]; break; }
+    T(`${label}: 重複なし`, !dupPair, JSON.stringify(dupPair));
+    const leaks = test.filter(q => q.type === 'cloze' && Quality.clozeIssues(q.q, q.blanks).hard.length);
+    T(`${label}: 漏洩・不正な穴埋めなし`, leaks.length === 0, leaks.map(q => q.q).join(' / '));
+    T(`${label}: pointが全て解決済み`, test.every(q => q.point), `unresolved=${test.filter(q => !q.point).length}`);
+    T(`${label}: 問題数 ≥ 目標`, test.length >= qa.requested * 0.85, `${test.length}/${qa.requested}`);
+  };
+
+  async function scenario(title, faults, { splitExpected = false } = {}) {
+    H('通しテスト: ' + title);
+    MOCK.faults = faults; MOCK.calls.length = 0; MOCK.used = {}; GEN.events.length = 0;
+    let c;
+    try {
+      c = await newCourse();
+      await genPartA(c, 0);
+      const k = c.cours[0];
+      T('Input① 生成', k.in1.sections.length >= 3, 'sections=' + k.in1.sections.length);
+      T('学習テキストの崩れ(改行/引用符)を修復', typeof k.in1.lead === 'string' && k.in1.lead.length > 0);
+      checkTest('ミニテスト', k.in1, k.in1.test, k.qa.mini);
+      k.progress.mini = { correct: 5, total: 8, wrongIds: [k.in1.test[0].id] };
+      await genPartB(c, 0);
+      checkTest('本テスト', k.in2, k.in2.test, k.qa.main);
+      const kk = c.cours[1];
+      await genPartA(c, 1); await genPartB(c, 1);
+      c.final = await genFinal(c);
+      const finalIds = new Set(c.final.test.map(q => q.point));
+      const wantF = c.cours.flatMap((x, i) => [x.in1, x.in2].flatMap(d => allPoints(d).map(id => `${i + 1}:${id}`)));
+      const miss = wantF.filter(id => !finalIds.has(id));
+      T('総まとめ: 全クールの全ポイントを網羅', miss.length === 0, `missing ${miss.length}/${wantF.length}`);
+      T('総まとめ: 問題数', c.final.test.length >= 25, 'n=' + c.final.test.length);
+      k.progress.weak = { 'A1-1': 1, 'B2-1': 1 };
+      const rt = await genReviewTest(c, 0);
+      T('復習テスト: 苦手ポイントを2問以上', ['A1-1', 'B2-1'].every(id => rt.filter(q => q.point === id).length >= 2), rt.filter(q => ['A1-1', 'B2-1'].includes(q.point)).length + '問');
+      dump('qa(mini)', k.qa.mini); dump('qa(main)', k.qa.main); dump('qa(final)', c.final.qa);
+      const ev = GEN.events.map(e => e.type + (e.tag ? ':' + e.tag : '')).reduce((m, k2) => ((m[k2] = (m[k2] || 0) + 1), m), {});
+      dump(`API呼び出し ${MOCK.calls.length}回 / イベント`, ev);
+      if (splitExpected) T('分割生成(doc-split)が働いた', GEN.events.some(e => e.type === 'doc-split'), JSON.stringify(ev));
+      return { c, ev };
+    } catch (e) { T('例外なく完走', false, e.stack || e.message); }
+  }
+
+  await scenario('正常系（フォールト無し）', {});
+  const r2 = await scenario('全フォールト（フェンス/末尾カンマ/網羅漏れ/重複/漏洩/ID崩れ/あいまい穴埋め）',
+    { fence: true, trailing: false, skipPoints: true, skipTerms: true, dupes: true, leak: true, badIds: true, ambiguous: true });
+  if (r2?.c) {
+    const t = r2.c.cours[0].in1.test;
+    T('あいまいな穴埋めを検証パスが修正した', t.some(q => q.type === 'cloze' && q.hint === '2文字・散布度'), 'verify=' + JSON.stringify(r2.c.cours[0].qa.mini.verify));
+    T('答えが漏洩した穴埋めは除外', !t.some(q => q.q.includes('平均値を{{平均値}}')));
+  }
+  await scenario('出力が途中で切れる／JSONが壊れる → 分割生成', { truncDocOnce: true, badJsonOnce: true, truncTestOnce: true, skipPoints: true }, { splitExpected: true });
+  await scenario('学習テキストのJSONが崩れている（末尾カンマ・生改行・不正エスケープ）', { trailing: true });
+
+  document.title = `QA DONE pass=${passes} fail=${fails}`;
+  const s = document.createElement('h2'); s.textContent = `結果: ${passes} 成功 / ${fails} 失敗`; s.className = fails ? 'ng' : 'ok'; out.prepend(s);
+}
+run().catch(e => { document.title = 'QA ERROR'; out.textContent = e.stack; });
+</script></body></html>
