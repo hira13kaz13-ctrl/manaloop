@@ -22,7 +22,7 @@ const FORMAT_RULES = `${TONE_RULE}
 本文(body)の書式ルール:
 - 1つのクールをA4 1枚に収める必要はない。必要な説明は省略せず、複数ページ分になってよい。
 - 段落は改行で区切る。"- "で箇条書き、"1. "で番号リスト。
-- 覚えるべき重要語・用語・数値は必ず **重要語** で囲む（後で穴埋め問題になる）。重要語は「定義が明確で、穴埋めにしても答えが1つに決まる語」を、1セクションあたり4〜10個、1語10字以内で選ぶ。最重要の一文は ==最重要の一文== で囲む（1セクション1〜2箇所まで）。
+- 覚えるべき重要語・用語・数値は必ず **重要語** で囲む（後で穴埋め問題になる）。重要語は「その資料に固有で、覚える価値が高く、穴埋めにしても答えが1つに決まる語」を、1セクションあたり3〜8個、1語10字以内で選ぶ。誰でも知っている一般的・頻出の語（意識、脳、中枢神経系、患者、症状、データ、方法 など）は太字にしない。最重要の一文は ==最重要の一文== で囲む（1セクション1〜2箇所まで）。
 - 補足・コツ・注意・具体例は行頭を "> " にする。
 - 比較が有効な箇所は表 "| 項目 | 内容 |" を使う（2行目は "|---|---|"）。
 - 見出し記号 # は使わない（小見出しが必要なら "### " のみ可）。
@@ -40,11 +40,13 @@ const TEST_RULES = `## 問題形式（type を必ず指定。各チェックポ�
 - "cloze"（穴埋め）: {"type":"cloze","q":"標準偏差は分散の{{平方根|ルート}}である。","hint":"4文字・数学用語"}
   ・答えにしたい語を {{ }} で囲み、同義語・略称・表記ゆれは | で並べる（先頭が代表的な答え）。
   ・空欄は1問につき1〜3個。答えは10字以内の語句。
+  ・穴埋めにしてよいのは【覚える価値の高い重要語】だけ。その分野を学ぶ人なら誰でも知っている一般的・頻出の語（例：意識、脳、中枢神経系、患者、症状、データ、方法、結果）、常識で答えられる語、文脈から自明な語は、空欄にしない。問うなら、この資料に固有の専門用語・診断名・基準・数値・人名・区別すべき概念にする。
+  ・似た用語が複数あって紛らわしい語（例：陽性症状と陰性症状、感度と特異度）は、語群から選ぶ形にしてよい。その場合は "bank":["正解","紛らわしい語1","紛らわしい語2"] を付ける（3〜6語。すべての空欄の正解を含める。正解の位置はばらす）。語群を付けた問題は hint を省いてよい。
   ・文脈から答えが【1つに決まる】文にする（同じ分野の別の語を入れても成立してしまう文は不可）。必ず hint に「字数・分類・単位」などの手がかりを書く。
   ・答えと同じ語を、問題文の空欄以外の部分に書かない。空欄どうしを隣り合わせにしない。教科書の文をそのまま写すだけでなく、定義や関係を問う文にする。
 
 ## 形式の選び方
-- 覚えるべき重要語・専門用語・数値・人名・定義語（学習テキストで **太字** になっている語など）は覚える価値が高いので、必ず cloze（穴埋め）にする。
+- 穴埋め（cloze）は「重要な語」を問う場合だけに使う。学習テキストで **太字** になっている語のうち、この資料に固有で覚える価値が高い語（専門用語・診断名・基準・数値・人名・区別が必要な概念）を cloze にする。一般的で頻出の語（意識・脳・中枢神経系・患者・症状 など）は穴埋めにせず、概念の理解を single / multi / tf で問う。紛らわしい語がある場合は、語群つき（bank）の穴埋めにしてよい。
 - 概念の理解・比較・使い分けは single、性質・分類・条件の列挙は multi、命題の真偽判断は tf を使う。
 - 1つのチェックポイントから、異なる形式で複数問出題してよい。重要なポイントほど複数形式・複数問にする。
 - 同じ知識を同じ形式・同じ言い回しで繰り返さない（重複禁止）。
@@ -159,7 +161,12 @@ function normalizeQuestion(q, onDrop) {
     if (blanks.some(b => !b.length)) return drop('空欄が空');
     const iss = Quality.clozeIssues(text, blanks);
     if (iss.hard.length) return drop('穴埋め:' + iss.hard[0]);
-    return { ...base, type: 'cloze', q: text, blanks };
+    // 語群から選ぶ穴埋め（任意）: 3〜7語で、すべての空欄の正解が語群に含まれるときだけ採用
+    let bank = arr(q.bank ?? q.wordbank ?? q.options).map(x => String(x).trim()).filter(Boolean);
+    bank = [...new Map(bank.map(x => [Quality.fold(x), x])).values()];
+    const inBank = b => bank.some(x => Quality.fold(x) === Quality.fold(b[0]));
+    if (bank.length < 3 || bank.length > 7 || !blanks.every(inBank)) bank = [];
+    return { ...base, type: 'cloze', q: text, blanks, ...(bank.length ? { bank: shuffle(bank) } : {}) };
   }
 
   const choices = arr(q.choices).map(c => String(c).trim()).filter(Boolean);
@@ -212,7 +219,7 @@ function sectionsOf(doc, { prefix = '', label = '', bodyMax = 0, min = 1, requir
   return doc.sections.map(s => ({
     label: `${label}${s.heading}`,
     body: bodyMax ? s.body.slice(0, bodyMax) : '',
-    terms: Quality.extractTerms(s.body + '\n' + s.points.map(p => p.text).join('\n')),
+    terms: Quality.extractTerms(s.body + '\n' + s.points.map(p => p.text).join('\n')).filter(t => !Quality.isTrivialTerm(t)),
     points: s.points.map(p => {
       const isWeak = !!weak?.[p.id];
       return { id: prefix + p.id, text: p.text, min: isWeak ? Math.max(min, 2) : min, required: weak ? isWeak : required };
@@ -245,7 +252,7 @@ ${ref ? `\n## 参考（このポイントからも出題してよい）\n${ref}\
 上の内容から確認テストを作成してください。出題範囲は上に書かれた内容のみです。
 ${req.length ? `- 【必須】次のチェックポイントそれぞれについて、指定数以上の問題を作る（1つも漏らさない）: ${req.map(p => p.id + (p.min > 1 ? `（${p.min}問以上）` : '')).join('、')}` : '- チェックポイントの重要度に応じて、偏りなく出題する。'}
 - 合計で ${count} 問以上にする。
-${terms.length ? `- 【必須】次の重要語は、すべて穴埋め問題の空欄にする（関連する語は1問にまとめてよい。1問あたり空欄は最大3つ）: ${terms.map(t => `「${t}」`).join('')}\n` : ''}- point は ${idRule}。
+${terms.length ? `- 次の重要語を、穴埋め問題の空欄にする（関連する語は1問にまとめてよい。1問あたり空欄は最大3つ。紛らわしい語は bank つきの語群選択にしてよい）: ${terms.map(t => `「${t}」`).join('')}\n  ただし、一般的・頻出で覚える価値の低い語、文脈から自明な語は空欄にせず、飛ばしてよい（無理に穴埋めにしない）。\n` : ''}- point は ${idRule}。
 ${extra || ''}
 ${TEST_RULES}
 
@@ -318,7 +325,9 @@ async function genTest({ head, sections, count, idRule, extra = '', ref = '', re
   const allTerms = requireTerms ? [...new Set(sections.flatMap(s => s.terms))] : [];
   for (let round = 0; round < 2; round++) {
     const missP = Quality.missingPoints(qs, reqPts);
-    const missT = allTerms.filter(t => !Quality.termCovered(t, qs));
+    // 重要語の取りこぼしは「3語以上」あるときだけ補充する（一般的な語を無理に穴埋めにさせない）
+    const missT0 = allTerms.filter(t => !Quality.termCovered(t, qs));
+    const missT = missT0.length >= 3 ? missT0 : [];
     if (!missP.length && !missT.length) break;
     GEN.say(`不足分を補充中…（未出題 ${missP.length}ポイント／重要語 ${missT.length}語）`);
     GEN.log('fill', { round, missP: missP.length, missT: missT.length });
@@ -375,10 +384,11 @@ async function genTest({ head, sections, count, idRule, extra = '', ref = '', re
 /** 穴埋めの別解を補い、答えが一意に決まらない問題は直す／捨てる */
 async function verifyClozes(qs, valid, signal) {
   const cl = qs.filter(q => q.type === 'cloze');
-  const stat = { checked: 0, ambiguous: 0, fixed: 0, dropped: 0, alts: 0, failed: 0 };
+  const stat = { checked: 0, ambiguous: 0, fixed: 0, dropped: 0, alts: 0, failed: 0, trivial: 0 };
   if (!cl.length) return { qs, stat };
   const byId = new Map(cl.map((q, i) => [`c${i + 1}`, q]));
   const drop = new Set();
+  const triv = new Set();   // 答えが一般的すぎる穴埋め（他に同じポイントの問題があれば捨てる）
   const CH = 30;
   for (let i = 0; i < cl.length; i += CH) {
     const chunk = cl.slice(i, i + CH);
@@ -389,12 +399,13 @@ async function verifyClozes(qs, valid, signal) {
 1. 文脈（とヒント）だけから、空欄に入る語が1つに決まるか。同じ分野の別の語・別の概念を入れても文が成立するなら ambiguous=true。
 2. 正解と同じ意味で認めるべき表記（略称・英語表記・ひらがな表記・別名）があれば、空欄ごとの配列で alts に挙げる（無ければ []）。
 3. ambiguous=true の場合は、正解を変えずに答えが1つに決まるよう問題文を直した fix を出す（空欄の数と正解は同じ。{{ }} は維持。hintで手がかりを足してもよい）。ambiguous=false なら fix は null。
+4. 空欄の答えが「その分野を学ぶ人なら誰でも知っている一般的・頻出の語」（例：意識、脳、中枢神経系、患者、症状、データ）で、答えさせても学びにならない場合は trivial=true。その分野に固有の専門用語・診断名・基準・数値・区別が必要な語なら trivial=false。
 
 ## 問題
 ${list}
 
 ## 出力JSON
-{"checks":[{"id":"c1","ambiguous":false,"alts":[["別解"]],"fix":null},{"id":"c2","ambiguous":true,"alts":[],"fix":{"q":"…{{正解}}…","hint":"…"}}]}`;
+{"checks":[{"id":"c1","ambiguous":false,"trivial":false,"alts":[["別解"]],"fix":null},{"id":"c2","ambiguous":true,"trivial":false,"alts":[],"fix":{"q":"…{{正解}}…","hint":"…"}}]}`;
     let res;
     try { res = await AI.json({ system: SYS, prompt, signal }, { tag: 'verify', retry: 0 }); }
     catch (e) {
@@ -412,6 +423,7 @@ ${list}
           q.blanks[j].push(a); stat.alts++;
         }
       });
+      if (ck.trivial === true) { triv.add(q); stat.trivial++; }
       if (ck.ambiguous === true) {
         stat.ambiguous++;
         const f = ck.fix && ck.fix.q ? normalizeQuestion({ type: 'cloze', q: ck.fix.q, hint: ck.fix.hint || q.hint, explanation: q.explanation, point: q.point }) : null;
@@ -423,6 +435,7 @@ ${list}
   }
   const kept = [];
   for (const q of qs) {
+    if (triv.has(q) && !drop.has(q) && qs.some(o => o !== q && !drop.has(o) && !triv.has(o) && o.point === q.point)) { stat.dropped++; continue; }
     if (drop.has(q) && qs.some(o => o !== q && !drop.has(o) && o.point === q.point)) { stat.dropped++; continue; }
     if (drop.has(q)) q.warn = 'ambiguous';
     kept.push(q);
@@ -592,7 +605,7 @@ async function genFinal(c, signal) {
     sections,
     count: I.final,
     idRule: '最も関連するチェックポイントIDを "クール番号:ポイントID" 形式で、資料に書かれたとおりに（例: "2:B1-3"）',
-    extra: '- 各クールの重要語は穴埋めで出題する。',
+    extra: '- 各クールの重要語のうち、覚える価値の高い語だけを穴埋めで出題する（一般的で頻出の語は穴埋めにしない）。',
     extraBatches: [{
       batch: [{ label: '全クールの代表ポイント', body: '', terms: [], points: mixed }],
       count: nMix,

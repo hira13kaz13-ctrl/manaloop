@@ -43,7 +43,7 @@ function buildTest(prompt) {
   const ids = m ? m[1].split('、').map(x => x.replace(/（.*?）/, '').trim()) : [];
   const mins = {};
   if (m) m[1].split('、').forEach(x => { const mm = x.match(/^(.+?)（(\d+)問以上）/); if (mm) mins[mm[1]] = +mm[2]; });
-  const tm = prompt.match(/重要語は、すべて穴埋め問題の空欄にする.*?: (.+)\n/);
+  const tm = prompt.match(/重要語を、穴埋め問題の空欄にする.*?: (.+)\n/);
   const terms = tm ? [...tm[1].matchAll(/「(.+?)」/g)].map(x => x[1]) : [];
   const countM = prompt.match(/合計で (\d+) 問以上/);
   const want = countM ? +countM[1] : 8;

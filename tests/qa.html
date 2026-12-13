@@ -74,6 +74,14 @@ async function run() {
   T('選択肢の重複は不可', normalizeQuestion({ type: 'single', q: 'x?', choices: ['A', 'a', 'B', 'C'], answer: 0 }) === null);
   T('4択: 答えが "B" 表記でも読める', normalizeQuestion({ type: 'single', q: 'どれ？', choices: ['甲', '乙', '丙', '丁'], answer: 'B' }) !== null);
   T('正誤: 答えが文字列でも読める', normalizeQuestion({ type: 'tf', q: '正しい。', answer: '誤り' })?.answer === 1);
+  T('穴埋め: 一般的な頻出語（意識）は出題しない', normalizeQuestion({ type: 'cloze', q: '外界を認識し、自己について気づいている状態を{{意識}}という。', point: 'A1-1' }) === null);
+  T('穴埋め: 中枢神経系も出題しない', normalizeQuestion({ type: 'cloze', q: '脳と脊髄からなり、情報処理の中心となる器官系を{{中枢神経系}}という。', point: 'A1-1' }) === null);
+  T('穴埋め: 重要な専門用語は通る', normalizeQuestion({ type: 'cloze', q: 'ドパミンD2受容体を遮断して陽性症状を改善する薬を{{抗精神病薬}}という。', point: 'A1-1' })?.blanks?.[0]?.[0] === '抗精神病薬');
+  T('語句判定: 一般語/専門語', Quality.isTrivialTerm('意識') && Quality.isTrivialTerm('中枢神経系') && !Quality.isTrivialTerm('錐体外路症状'));
+  const bq = normalizeQuestion({ type: 'cloze', q: '幻覚や妄想のように、本来ないものが加わる症状を{{陽性症状}}という。', bank: ['陽性症状', '陰性症状', '解体症状', '認知機能障害'], point: 'A1-1' });
+  T('語群つき穴埋め: 語群(4語)が保持される', bq && bq.bank?.length === 4 && bq.bank.includes('陽性症状'), JSON.stringify(bq));
+  T('語群つき穴埋め: 正解が語群に無ければ語群を捨てて通常の穴埋めに', normalizeQuestion({ type: 'cloze', q: '幻覚や妄想のように、本来ないものが加わる症状を{{陽性症状}}という。', bank: ['陰性症状', '解体症状', '認知機能障害'], point: 'A1-1' })?.bank === undefined);
+  T('語群つき穴埋め: 2語以下は語群にしない', normalizeQuestion({ type: 'cloze', q: '幻覚や妄想のように、本来ないものが加わる症状を{{陽性症状}}という。', bank: ['陽性症状', '陰性症状'], point: 'A1-1' })?.bank === undefined);
   T('穴埋め: （　）+answer 形式を救済', normalizeQuestion({ type: 'cloze', q: '分散の平方根は（　）である。', answer: '標準偏差' })?.blanks?.[0]?.[0] === '標準偏差');
 
   /* ---------- 図表 ---------- */

@@ -467,18 +467,18 @@ textarea { min-height: 110px; resize: vertical; line-height: 1.7; }
 
 /* --- A4ページ表示 --- */
 #view.v-reader { position: relative; }
-.paper.sheet { height: 1123px; min-height: 0; padding: 38px 42px 0; overflow: hidden; position: relative; font-size: 11.5px; line-height: 1.75; }
-.paper.sheet .sheet-body { height: 1037px; display: flex; flex-direction: column; overflow: hidden; }
+.paper.sheet { height: 1123px; min-height: 0; padding: 30px 34px 0; overflow: hidden; position: relative; font-size: 7.5px; line-height: 1.75; }
+.paper.sheet .sheet-body { height: 1055px; display: flex; flex-direction: column; overflow: hidden; }
 .sheet-top { flex: 0 0 auto; }
 .sheet-top:empty { display: none; }
-.cols { flex: 1 1 0; min-height: 0; display: flex; gap: 24px; }
+.cols { flex: 1 1 0; min-height: 0; display: flex; gap: 18px; }
 .col { flex: 1 1 0; min-width: 0; overflow: hidden; }
 .paper.sheet.tall { height: auto; min-height: 1123px; padding-bottom: 56px; overflow: visible; }
 .paper.sheet.tall .sheet-body { height: auto; overflow: visible; }
 .paper.sheet.tall .cols { flex: none; }
 .paper.sheet.tall .col { overflow: visible; }
 .col > .psec:first-child h2 { margin-top: 0; }
-.sheet-foot { position: absolute; left: 42px; right: 42px; bottom: 14px; display: flex; justify-content: space-between; gap: 12px; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: #8a90b0; border-top: 1px solid #e4e7f4; padding-top: 5px; }
+.sheet-foot { position: absolute; left: 34px; right: 34px; bottom: 12px; display: flex; justify-content: space-between; gap: 12px; font-size: 7.5px; font-weight: 800; letter-spacing: .04em; color: #8a90b0; border-top: 1px solid #e4e7f4; padding-top: 5px; }
 .paper.sheet.tall .sheet-foot { position: static; margin-top: 20px; }
 .paper .rv-due { margin-left: auto; display: inline-flex; align-items: center; gap: .3em; }
 .paper .rv-due .btn.sm { margin: 0 0 0 .4em; min-height: 30px; font-size: .85em; color: var(--ink); }
@@ -679,12 +679,12 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .ov-card.compact .ov-time { font-size: 15px; margin: 0; flex: none; min-width: 3em; text-align: right; }
 .ov-card.compact .btn { flex: none; }
 /* ---------- iPhoneなど狭い画面: A4と同じ縦横比で縮めた「小さな紙」の2段組み（380×537px・11px・1段14文字前後） ---------- */
-.pg-phone .paper.sheet { height: 537px; padding: 18px 18px 0; line-height: 1.7; font-size: 11px; }
-.pg-phone .paper.sheet .sheet-body { height: 495px; }
-.pg-phone .cols { gap: 12px; }
-.pg-phone .paper.sheet.tall { height: auto; min-height: 537px; padding-bottom: 36px; }
+.pg-phone .paper.sheet { height: 537px; padding: 14px 16px 0; line-height: 1.7; font-size: 7.2px; }
+.pg-phone .paper.sheet .sheet-body { height: 497px; }
+.pg-phone .cols { gap: 9px; }
+.pg-phone .paper.sheet.tall { height: auto; min-height: 537px; padding-bottom: 30px; }
 .pg-phone .paper.sheet.tall .sheet-body { height: auto; }
-.pg-phone .sheet-foot { left: 18px; right: 18px; bottom: 8px; font-size: 9px; padding-top: 3px; }
+.pg-phone .sheet-foot { left: 16px; right: 16px; bottom: 7px; font-size: 6.5px; padding-top: 2px; }
 .pg-phone .paper.sheet h1 { font-size: 1.45em; }
 .pg-phone .paper.sheet .paper-head.inbook h1 { font-size: 1.2em; }
 .pg-phone .paper.sheet .psec h2 { font-size: 1.05em; }
@@ -694,29 +694,53 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .pg-phone .paper.sheet .md td, .pg-phone .paper.sheet .md th { padding: .2em .25em; }
 @media print {
   .papers.pg-phone { width: 380px !important; zoom: 1.95; }
-  .pg-phone .paper.sheet { height: 537px !important; padding: 18px 18px 0 !important; }
+  .pg-phone .paper.sheet { height: 537px !important; padding: 14px 16px 0 !important; }
   .pg-phone .paper.sheet.tall { height: auto !important; }
 }
 /* ---------- 図表: 小さくてよいが、細長くしない（拡大して見やすい比率）。段が狭くても1列に潰れない ---------- */
-.fg-svg { max-width: 320px; margin-left: auto; margin-right: auto; }
-.fg-svg { min-height: 90px; }
+.fg-svg { max-width: 230px; margin-left: auto; margin-right: auto; max-height: 200px; }
+.fg-svg { min-height: 60px; }
+.pg-phone .fg-svg { max-width: 92%; }
 .fg-cmp { grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr)); }
 .fg-pie { flex-wrap: wrap; justify-content: center; }
-.fg-pie .fg-svg { width: 42%; min-width: 105px; max-width: 150px; margin: 0; }
+.fg-pie .fg-svg { width: 40%; min-width: 70px; max-width: 105px; margin: 0; }
 .fg-pie ul { flex: 1 1 8em; min-width: 0; }
 .fg-flow.vert .fg-node { max-width: 100%; }
 .fg-tl b { min-width: 3em; }
 .fg-mg > div { min-height: 3em; }
 .pg-phone .checks-title { flex-wrap: wrap; row-gap: 0; }
 .pg-phone .checks-title small { margin-left: 0; flex-basis: 100%; }
-/* ---------- テスト（答案・解説）の印刷・PDF保存: A4に余白つきで流し込む。操作ボタン類は出さない ---------- */
+/* ---------- テスト用紙の2段組み（A4／iPhone用の小さな紙）。全幅(flow)表示は1段 ---------- */
+.papers.pg-a4 .test-paper, .papers.pg-phone .test-paper { column-count: 2; column-gap: 18px; column-fill: balance; font-size: 8.5px; line-height: 1.7; padding: 30px 34px 28px; border-radius: 4px; }
+.papers.pg-phone .test-paper { column-gap: 10px; font-size: 8px; padding: 16px 16px 18px; }
+.test-paper .paper-head, .test-paper .submit-box, .test-paper .res-sum, .test-paper .res-actions, .test-paper .only-wrong { column-span: all; }
+.papers.pg-a4 .test-paper h1, .papers.pg-phone .test-paper h1 { font-size: 1.7em; }
+.papers.pg-a4 .test-paper .paper-head, .papers.pg-phone .test-paper .paper-head { padding-bottom: 8px; margin-bottom: 1em; border-bottom-width: 3px; }
+.papers.pg-a4 .test-paper .tq, .papers.pg-phone .test-paper .tq { border-width: 1.5px; border-left-width: 5px; border-radius: 9px; margin-bottom: .8em; }
+.papers.pg-a4 .test-paper .btn, .papers.pg-phone .test-paper .btn { font-size: 1em; min-height: 3em; }
+.papers.pg-a4 .test-paper .btn.big, .papers.pg-phone .test-paper .btn.big { font-size: 1.1em; min-height: 3em; }
+.papers.pg-a4 .test-paper .res-sum .ring, .papers.pg-phone .test-paper .res-sum .ring { width: 90px; height: 90px; }
+.papers.pg-a4 .test-paper .next-review, .papers.pg-phone .test-paper .next-review { font-size: 1em; padding: .4em .9em; }
+.papers.pg-a4 .test-paper .next-review .adj .btn.sm, .papers.pg-phone .test-paper .next-review .adj .btn.sm { font-size: 1em; min-height: 2.4em; }
+.papers.pg-a4 .test-paper .fb-point, .papers.pg-phone .test-paper .fb-point { font-size: .9em; }
+.papers.pg-a4 .test-paper .fb .btn.sm, .papers.pg-phone .test-paper .fb .btn.sm { font-size: 1em; min-height: 2.4em; }
+.test-paper .blank { width: calc(var(--bw, 8) * 1em); font-size: inherit; }
+.papers.flow .test-paper .blank { font-size: 16px; }
+.papers.pg-a4 .test-paper .blank, .papers.pg-phone .test-paper .blank { padding: .1em .4em; margin: 0 .2em; border-width: 0 0 2px; border-radius: 4px 4px 0 0; background: #f1f3fb; }
+.test-paper select.blank { width: auto; min-width: 4.5em; max-width: 100%; }
+/* iOSは16px未満の入力欄にフォーカスすると画面が勝手に拡大されるため、小さな紙でも入力欄だけ16pxにして幅を詰める */
+@supports (-webkit-touch-callout: none) {
+  .papers.pg-a4 .test-paper .blank, .papers.pg-phone .test-paper .blank { font-size: 16px; width: calc(var(--bw, 8) * .5em); }
+  .papers.pg-a4 .test-paper select.blank, .papers.pg-phone .test-paper select.blank { width: auto; }
+}
+/* ---------- テスト（答案・解説）の印刷・PDF保存: A4に余白つきで2段に流し込む。操作ボタン類は出さない ---------- */
 @page testpg { size: A4; margin: 11mm 9mm; }
 .test-paper { page: testpg; }
 @media print {
-  .papers.tp { width: auto !important; transform: none !important; }
-  .test-paper { box-shadow: none !important; border-radius: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 3mm 3mm 0 !important; font-size: 15px; line-height: 1.8; }
+  .papers.tp, .papers.tp.pg-a4, .papers.tp.pg-phone { width: auto !important; transform: none !important; zoom: 1 !important; }
+  .test-paper { box-shadow: none !important; border-radius: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 3mm 3mm 0 !important; font-size: 10px !important; line-height: 1.75 !important; column-count: 2 !important; column-gap: 7mm !important; }
   .test-paper .submit-box, .test-paper .res-actions, .test-paper .only-wrong, .test-paper .next-review .adj, .test-paper [data-override], .test-paper .rv-due { display: none !important; }
   .test-paper .paper-head { break-after: avoid; }
   .test-paper .fb, .test-paper .choice, .test-paper .res-sum { break-inside: avoid; }
-  .test-paper .blank { border-bottom: 1.5px solid #6b7280; background: #fff !important; }
+  .test-paper .blank { border-bottom: 1.5px solid #6b7280; background: #fff !important; font-size: inherit !important; width: calc(var(--bw, 8) * 1em) !important; }
 }

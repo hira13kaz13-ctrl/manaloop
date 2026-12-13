@@ -80,6 +80,9 @@ const Quality = (() => {
     }
     return [...new Set(out)];
   }
+  /** 誰でも知っている一般語・頻出語は、穴埋めにしても学びにならないので出題の対象にしない */
+  const TRIVIAL = ['意識', '脳', '神経', '神経系', '中枢神経', '中枢神経系', '末梢神経', '末梢神経系', '患者', '症状', '疾患', '病気', '治療', '診断', '検査', '薬', '薬物', '医師', '人間', '心', '精神', '身体', '感情', '行動', '思考', '記憶', '睡眠', 'データ', '方法', '結果', '問題', '原因', '影響', '目的', '定義', '概念', '理論', '要因', '状態', '機能', '作用', '情報', '研究', '調査', '分析', '変化', '関係', '特徴', '種類', '原則', '基本', '社会', '環境', '年齢', '性別', '男性', '女性', '子ども', '高齢者', '平均', '合計', '割合', '確率'].map(x => fold(x));
+  const isTrivialTerm = t => TRIVIAL.includes(fold(t));
   const blankAnswers = q => (q.blanks || []).flat();
   /** 重要語が、いずれかの穴埋めの正解になっているか */
   function termCovered(term, qs) {
@@ -105,7 +108,7 @@ const Quality = (() => {
       const a = fold(alts[0]);
       if (!a) return hard.push('空欄が空');
       if (alts[0].length > 14) hard.push('答えが長すぎる');
-      if (/^[ぁ-ん]$/.test(a) || /^(これ|それ|あれ|もの|こと|ため)$/.test(a)) hard.push('答えが一般的すぎる');
+      if (/^[ぁ-ん]$/.test(a) || /^(これ|それ|あれ|もの|こと|ため)$/.test(a) || isTrivialTerm(alts[0])) hard.push('答えが一般的すぎる');
       if (a.length >= 3 && restF.includes(a)) hard.push('答えが問題文中に出ている');
       else if (a.length === 2 && restF.includes(a)) soft.push('答えが問題文中に出ている');
     });
@@ -144,5 +147,5 @@ const Quality = (() => {
     return points.filter(p => (cnt.get(p.id) || 0) < (p.min || 1));
   }
 
-  return { fold, sim, contain, normId, resolvePoint, extractTerms, termCovered, clozeIssues, signature, dedupe, missingPoints };
+  return { fold, sim, contain, normId, resolvePoint, extractTerms, isTrivialTerm, termCovered, clozeIssues, signature, dedupe, missingPoints };
 })();

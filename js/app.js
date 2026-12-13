@@ -1240,7 +1240,7 @@ function mountDocs(c, cfg) {
 
 function mountReader(c, pr, kind, opts = {}) {
   const reader = $('#reader'), papers = $('#papers');
-  const paged = !!opts.render;   // 学習テキストはページ（2段組み）に組む。答案用紙などは1枚の紙として扱う
+  const paged = !!opts.render || !!opts.twoCol;   // 学習テキストはページ（2段組み）に組む。答案用紙は1枚の紙をCSSで2段組みにする（twoCol）
   /** 表示の種類: a4（紙の実寸）／phone（縮めた紙。狭い画面）／flow（画面幅・1段） */
   const modeKey = () => {
     const m = UIPrefs.readerMode;
@@ -1477,8 +1477,11 @@ function qAnswerHTML(q, i, a, qColor) {
   if (t === 'cloze') {
     body = `<div class="tq-text cloze">` + clozeParts(q).map((p, j) => {
       const w = j < q.blanks.length ? clamp(Math.max(...q.blanks[j].map(x => x.length)) * 1.15 + 2, 6, 16) : 0;
+      const cur = String(a?.text?.[j] || '');
       return qLine(p) + (j < q.blanks.length
-        ? `<input class="blank" type="text" data-q="${i}" data-b="${j}" value="${esc(a?.text?.[j] || '')}" style="width:${w}em" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="（${j + 1}）">` : '');
+        ? (arr(q.bank).length   // 語群から選ぶ穴埋め（紛らわしい語がある問題）
+          ? `<select class="blank" data-q="${i}" data-b="${j}" aria-label="空欄${j + 1}"><option value="">（${j + 1}）選択</option>${q.bank.map(ch => `<option value="${esc(ch)}" ${ch === cur ? 'selected' : ''}>${esc(ch)}</option>`).join('')}</select>`
+          : `<input class="blank" type="text" data-q="${i}" data-b="${j}" value="${esc(cur)}" style="--bw:${w}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="（${j + 1}）">`) : '');
     }).join('') + `</div>` + (q.hint ? `<div class="tq-hint">ヒント：${esc(q.hint)}</div>` : '');
   } else {
     const sel = t === 'multi' ? arr(a?.choice) : [a?.choice];
@@ -1624,7 +1627,7 @@ async function viewTest(c, k, kind) {
       <article class="paper test-paper" id="tpaper"></article></div></div></div></div>
     <div class="readbar">${zoomGroup()}<span class="rb-prog" id="rbProg"></span>
       <button class="btn primary rb-next" id="rbNext"></button></div>`;
-  mountReader(c, null, kind);
+  mountReader(c, null, kind, { twoCol: true });
   const reader = $('#reader'), paper = $('#tpaper');
 
   const headHTML = (sub, lead) => `<header class="paper-head">
