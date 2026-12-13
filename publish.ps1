@@ -40,12 +40,13 @@ if ($LASTEXITCODE -ne 0) {
   if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
 }
 
-# Pages source = GitHub Actions (create, or update if it already exists)
-gh api -X POST "repos/$full/pages" -f build_type=workflow 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) { gh api -X PUT "repos/$full/pages" -f build_type=workflow 2>$null | Out-Null }
+# Pages source = branch main, folder / (needs no workflow scope on the gh token)
+gh api -X POST "repos/$full/pages" -f "source[branch]=main" -f "source[path]=/" 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) { gh api -X PUT "repos/$full/pages" -f "source[branch]=main" -f "source[path]=/" 2>$null | Out-Null }
 
 Write-Host ''
 Write-Host 'Deploy started. It is usually live in 1-2 minutes at:' -ForegroundColor Green
 Write-Host "  https://$user.github.io/$Repo/"
 Write-Host "Progress: gh run watch   or   https://github.com/$full/actions"
+
 
