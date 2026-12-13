@@ -219,6 +219,15 @@ async function run() {
   await scenario('出力が途中で切れる／JSONが壊れる → 分割生成', { truncDocOnce: true, badJsonOnce: true, truncTestOnce: true, skipPoints: true }, { splitExpected: true });
   await scenario('学習テキストのJSONが崩れている（末尾カンマ・生改行・不正エスケープ）', { trailing: true });
 
+  // 図は細長くしない（縦横比 0.8〜2.0 に収める）
+  const vbRatio = html => { const m = String(html).match(/viewBox="([^"]+)"/); if (!m) return null; const a = m[1].split(' ').map(Number); return a[2] / a[3]; };
+  const flat = sv(svgBase(`<rect x='20' y='10' width='100' height='30' fill='#eef' stroke='#333'/><rect x='160' y='10' width='100' height='30' fill='#eef' stroke='#333'/><text x='70' y='30' font-size='12' text-anchor='middle'>左</text><text x='210' y='30' font-size='12' text-anchor='middle'>右</text>`).replace("0 0 320 200", '0 0 320 60'));
+  T('svg: 横に細長い図は縦横比2:1まで余白を足す', flat.status === 'ok' && vbRatio(flat.fig.svg) <= 2.01 && flat.stat.reshaped, flat.why || flat.fig?.svg);
+  const tall = sv(svgBase(`<rect x='10' y='10' width='60' height='60' fill='#eef' stroke='#333'/><rect x='10' y='200' width='60' height='60' fill='#eef' stroke='#333'/><text x='40' y='40' font-size='12' text-anchor='middle'>上</text><text x='40' y='230' font-size='12' text-anchor='middle'>下</text>`).replace("0 0 320 200", '0 0 80 300'));
+  T('svg: 縦に細長い図は幅を足して 0.8 以上にする', tall.status === 'ok' && vbRatio(tall.fig.svg) >= 0.79, tall.why || tall.fig?.svg);
+  const barH = Figure.html({ type: 'bar', labels: ['平均値', '中央値'], values: [22.8, 4] });
+  T('棒グラフ: 項目が少なくても横長の帯にならない（縦横比2.2以下）', vbRatio(barH) <= 2.2, barH.slice(0, 120));
+  T('手順(flow)は常に縦並び', /fg-flow vert/.test(Figure.html({ type: 'flow', nodes: ['a', 'b', 'c'] })));
   T('文体: 生成ルールに「である調」を指定し、敬体を禁止している', /である調/.test(FORMAT_RULES) && /です/.test(FORMAT_RULES) && /使わない/.test(FORMAT_RULES));
   T('文体: 生成ルールは本文・導入文・チェックポイントに及ぶ', /lead/.test(TONE_RULE) && /body/.test(TONE_RULE) && /points/.test(TONE_RULE));
   T('文体: デモの導入文は敬体を含まない', !/(です|ます)[。]/.test(buildDemoCourse().cours.map(k => (k.in1?.lead || '') + (k.in2?.lead || '')).join('')));

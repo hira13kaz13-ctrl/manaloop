@@ -467,7 +467,7 @@ textarea { min-height: 110px; resize: vertical; line-height: 1.7; }
 
 /* --- A4ページ表示 --- */
 #view.v-reader { position: relative; }
-.paper.sheet { height: 1123px; min-height: 0; padding: 38px 42px 0; overflow: hidden; position: relative; font-size: 13px; line-height: 1.75; }
+.paper.sheet { height: 1123px; min-height: 0; padding: 38px 42px 0; overflow: hidden; position: relative; font-size: 11.5px; line-height: 1.75; }
 .paper.sheet .sheet-body { height: 1037px; display: flex; flex-direction: column; overflow: hidden; }
 .sheet-top { flex: 0 0 auto; }
 .sheet-top:empty { display: none; }
@@ -674,13 +674,13 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .ov-card.compact .ov-msg { min-height: 0; margin: 1px 0 0; font-size: 11.5px; font-weight: 700; color: var(--muted); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-card.compact .ov-time { font-size: 15px; margin: 0; flex: none; min-width: 3em; text-align: right; }
 .ov-card.compact .btn { flex: none; }
-/* ---------- iPhoneなど狭い画面: A4と同じ縦横比で縮めた「小さな紙」の2段組み（400×566px・1段13文字前後） ---------- */
-.pg-phone .paper.sheet { height: 566px; padding: 20px 20px 0; line-height: 1.7; }
-.pg-phone .paper.sheet .sheet-body { height: 520px; }
+/* ---------- iPhoneなど狭い画面: A4と同じ縦横比で縮めた「小さな紙」の2段組み（380×537px・11px・1段14文字前後） ---------- */
+.pg-phone .paper.sheet { height: 537px; padding: 18px 18px 0; line-height: 1.7; font-size: 11px; }
+.pg-phone .paper.sheet .sheet-body { height: 495px; }
 .pg-phone .cols { gap: 12px; }
-.pg-phone .paper.sheet.tall { height: auto; min-height: 566px; padding-bottom: 36px; }
+.pg-phone .paper.sheet.tall { height: auto; min-height: 537px; padding-bottom: 36px; }
 .pg-phone .paper.sheet.tall .sheet-body { height: auto; }
-.pg-phone .sheet-foot { left: 20px; right: 20px; bottom: 8px; font-size: 9px; padding-top: 3px; }
+.pg-phone .sheet-foot { left: 18px; right: 18px; bottom: 8px; font-size: 9px; padding-top: 3px; }
 .pg-phone .paper.sheet h1 { font-size: 1.45em; }
 .pg-phone .paper.sheet .paper-head.inbook h1 { font-size: 1.2em; }
 .pg-phone .paper.sheet .psec h2 { font-size: 1.05em; }
@@ -689,7 +689,19 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .pg-phone .paper.sheet .md table { font-size: .84em; }
 .pg-phone .paper.sheet .md td, .pg-phone .paper.sheet .md th { padding: .2em .25em; }
 @media print {
-  .papers.pg-phone { width: 400px !important; zoom: 1.85; }
-  .pg-phone .paper.sheet { height: 566px !important; padding: 20px 20px 0 !important; }
+  .papers.pg-phone { width: 380px !important; zoom: 1.95; }
+  .pg-phone .paper.sheet { height: 537px !important; padding: 18px 18px 0 !important; }
   .pg-phone .paper.sheet.tall { height: auto !important; }
 }
+/* ---------- 図表: 小さくてよいが、細長くしない（拡大して見やすい比率）。段が狭くても1列に潰れない ---------- */
+.fg-svg { max-width: 320px; margin-left: auto; margin-right: auto; }
+.fg-svg { min-height: 90px; }
+.fg-cmp { grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr)); }
+.fg-pie { flex-wrap: wrap; justify-content: center; }
+.fg-pie .fg-svg { width: 42%; min-width: 105px; max-width: 150px; margin: 0; }
+.fg-pie ul { flex: 1 1 8em; min-width: 0; }
+.fg-flow.vert .fg-node { max-width: 100%; }
+.fg-tl b { min-width: 3em; }
+.fg-mg > div { min-height: 3em; }
+.pg-phone .checks-title { flex-wrap: wrap; row-gap: 0; }
+.pg-phone .checks-title small { margin-left: 0; flex-basis: 100%; }

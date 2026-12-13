@@ -784,7 +784,7 @@ function courCard(c, k, i) {
 const PAGE_W = 794, PAGE_H = 1123;   // A4 (96dpi)
 /** ページの大きさ。a4＝紙の実寸（iPad・PC）。phone＝A4と同じ縦横比で縮めた「小さな紙」（iPhoneなど狭い画面）。
     どちらも2段組みで、1行の文字数は固定（phoneは1段あたり13文字前後）。画面には拡縮して見せるだけで組み直さない。 */
-const PAGES = { a4: { kind: 'a4', w: PAGE_W, h: PAGE_H }, phone: { kind: 'phone', w: 400, h: 566 } };
+const PAGES = { a4: { kind: 'a4', w: PAGE_W, h: PAGE_H }, phone: { kind: 'phone', w: 380, h: 537 } };
 let PAGE = PAGES.a4;
 if (UIPrefs.readerV !== 2) { UIPrefs.readerV = 2; UIPrefs.readerMode = 'auto'; UIPrefs.zoom = {}; saveUI(); }   // 表示方式を変えたので、以前の表示設定は一度だけ初期化する
 
@@ -807,12 +807,12 @@ function docBlocks(d, di, key, k, cour, extraHead = '', opt = {}) {
       ${d.lead ? `<p class="lead">${esc(d.lead)}</p>` : ''}${extraHead}
     </header>` });
   d.sections.forEach((s, si) => {
-    out.push({ di, keep: true, html: `<div class="psec blk" data-a="d${di}s${si}" ${st}><h2 id="sec-${di}-${si}"><span class="num">${si + 1}</span><span>${esc(s.heading)}</span></h2></div>` });
-    renderMD(s.body, true).forEach((h, bi) => out.push({ di, keep: /^<h4/.test(h), html: `<div class="md blk" data-a="d${di}s${si}b${bi}" ${st}>${h}</div>` }));
+    out.push({ di, keep: true, sec: true, sid: `${di}-${si}`, html: `<div class="psec blk" data-a="d${di}s${si}" ${st}><h2 id="sec-${di}-${si}"><span class="num">${si + 1}</span><span>${esc(s.heading)}</span></h2></div>` });
+    renderMD(s.body, true).forEach((h, bi) => out.push({ di, sid: `${di}-${si}`, keep: /^<h4/.test(h) || /[：:]\s*<\/p>\s*$/.test(h), html: `<div class="md blk" data-a="d${di}s${si}b${bi}" ${st}>${h}</div>` }));
     const fg = s.figure ? Figure.html(s.figure) : '';
-    if (fg) out.push({ di, html: `<div class="fig-wrap blk" data-a="d${di}s${si}f" ${st}>${fg}</div>` });
+    if (fg) out.push({ di, sid: `${di}-${si}`, html: `<div class="fig-wrap blk" data-a="d${di}s${si}f" ${st}>${fg}</div>` });
     if (s.points.length) {
-      out.push({ di, html: `<div class="psec blk" data-a="d${di}s${si}c" ${st}><div class="checks"><div class="checks-title">${ic('check')} チェックポイント<small>○理解 △あいまい ×まだ</small></div>
+      out.push({ di, sid: `${di}-${si}`, html: `<div class="psec blk" data-a="d${di}s${si}c" ${st}><div class="checks"><div class="checks-title">${ic('check')} チェックポイント<small>○理解 △あいまい ×まだ</small></div>
         ${s.points.map(p => ptRow(p, pr, k)).join('')}</div></div>` });
     }
   });
@@ -860,6 +860,21 @@ function paginate(blocks, labels, color) {
     delete rest.dataset.keep;
     return rest.outerHTML;
   };
+  /* 区切りは「意味のあるところ」で: 1つの節が1段に収まるのに、今の段の残りに入らない（残りが段の45%未満）なら、
+     節の途中で切らずに節ごと次の段（ページ）へ送る。長い節は、見出し＋最初のまとまりを残して後ろから流す */
+  const groups = new Map();
+  blocks.forEach(b => { if (b.sid) { if (!groups.has(b.sid)) groups.set(b.sid, []); groups.get(b.sid).push(b); } });
+  const measure = grp => {
+    const probe = document.createElement('div');
+    probe.className = 'col';
+    probe.style.cssText = `position:absolute;left:0;top:0;width:${colOf().getBoundingClientRect().width}px;flex:none;height:auto;overflow:visible;visibility:hidden`;
+    probe.innerHTML = grp.map(b => b.html).join('');
+    sheet.appendChild(probe);
+    const h = probe.scrollHeight;
+    probe.remove();
+    return h;
+  };
+  const usedOf = col => { const l = col.lastElementChild; return l ? l.getBoundingClientRect().bottom - col.getBoundingClientRect().top : 0; };
   const queue = blocks.slice();
   while (queue.length) {
     const blk = queue.shift();
@@ -867,6 +882,18 @@ function paginate(blocks, labels, color) {
     const el = tmp.firstElementChild;
     if (blk.keep) el.dataset.keep = '1';
     if (!sheet || blk.newPage || forceNew) { newSheet(blk.di); forceNew = false; }
+    else if (blk.sec) {
+      const c0 = colOf();
+      if (c0.children.length) {
+        const full = c0.clientHeight, rem = full - usedOf(c0), H = measure(groups.get(blk.sid) || [blk]) + 12;
+        if (H <= full && H > rem && rem < full * 0.45) {
+          const move = [];   // 直前の見出し類（資料の見出しなど）も一緒に送る
+          for (let l = c0.lastElementChild; l && l.dataset.keep === '1' && l !== c0.firstElementChild; l = l.previousElementSibling) move.unshift(l);
+          nextCol(blk.di);
+          move.forEach(m => colOf().appendChild(m));
+        }
+      }
+    }
     if (blk.span && ci === 0 && !colOf().children.length) { sheet.querySelector('.sheet-top').appendChild(el); continue; }
     let col = colOf();
     col.appendChild(el);

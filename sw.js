@@ -2,7 +2,7 @@
    ・アプリ本体を事前にキャッシュ → 2回目以降はオフラインでも起動
    ・同一オリジンは「ネットワーク優先（3秒で諦めてキャッシュ）」→ 更新はすぐ反映、電波が弱くても遅くならない
    ・外部（AIのAPIなど）には一切介入しない */
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CACHE = `manaloop-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',

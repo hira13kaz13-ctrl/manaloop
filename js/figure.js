@@ -351,9 +351,17 @@ const Figure = (() => {
     if (overlaps >= 3) return { why: `svg: 文字の重なりが${overlaps}箇所` };
     if (overlaps) warn.push(`文字の重なり${overlaps}箇所`);
 
+    /* --- 細長い図にしない: 縦横比を 1:1.25〜2:1 に収める（余白を足して中央に置く） --- */
+    let reshaped = false;
+    {
+      let [vx, vy, vw, vh] = vb;
+      if (vw / vh > 2) { const nh = vw / 2; vy -= (nh - vh) / 2; vh = nh; reshaped = true; }
+      else if (vw / vh < 0.8) { const nw = vh * 0.8; vx -= (nw - vw) / 2; vw = nw; reshaped = true; }
+      if (reshaped) vb = [vx, vy, vw, vh].map(v => Math.round(v * 10) / 10);
+    }
     svg.setAttribute('viewBox', vb.join(' '));
     svg.setAttribute('class', 'fg-svg');
-    return { html: svg.outerHTML, warn, stat: { len: s.length, texts, shapes, grew, overlaps, lenient } };
+    return { html: svg.outerHTML, warn, stat: { len: s.length, texts, shapes, grew, overlaps, lenient, reshaped } };
   }
   /** 互換: 無害化したSVGの文字列（不正なら空文字） */
   const sanitizeSVG = src => svgCheck(src).html || '';
@@ -385,13 +393,15 @@ const Figure = (() => {
   }
 
   function svgBar(f) {
-    const rowH = 24, padL = 92, W = 320, padR = 46, H = f.labels.length * rowH + 8;
+    const W = 320, padL = 92, padR = 46, n = f.labels.length;
+    const rowH = Math.max(24, Math.min(38, Math.ceil(150 / n))), H = Math.max(150, n * rowH + 8);   // 項目が少なくても細長い帯にしない
+    const top0 = Math.round((H - n * rowH) / 2) - 4;
     const max = Math.max(...f.values.map(Math.abs), 1e-9);
     const rows = f.labels.map((l, i) => {
-      const v = f.values[i], w = Math.max(2, (Math.abs(v) / max) * (W - padL - padR)), y = 4 + i * rowH;
-      return `<text x="${padL - 6}" y="${y + 15}" text-anchor="end" font-size="11" font-weight="700" fill="#1f2340">${E(l)}</text>`
-        + `<rect x="${padL}" y="${y + 3}" width="${w.toFixed(1)}" height="${rowH - 8}" rx="4" fill="${PAL[i % PAL.length]}"/>`
-        + `<text x="${(padL + w + 5).toFixed(1)}" y="${y + 15}" font-size="11" font-weight="800" fill="#4b5070">${E(fmt(v))}${E(f.unit)}</text>`;
+      const v = f.values[i], w = Math.max(2, (Math.abs(v) / max) * (W - padL - padR)), y = 4 + top0 + i * rowH, cyy = y + rowH / 2 + 4;
+      return `<text x="${padL - 6}" y="${cyy}" text-anchor="end" font-size="12" font-weight="700" fill="#1f2340">${E(l)}</text>`
+        + `<rect x="${padL}" y="${y + 4}" width="${w.toFixed(1)}" height="${rowH - 8}" rx="4" fill="${PAL[i % PAL.length]}"/>`
+        + `<text x="${(padL + w + 5).toFixed(1)}" y="${cyy}" font-size="12" font-weight="800" fill="#4b5070">${E(fmt(v))}${E(f.unit)}</text>`;
     }).join('');
     return `<svg class="fg-svg" viewBox="0 0 ${W} ${H}">${rows}</svg>`;
   }
@@ -406,17 +416,17 @@ const Figure = (() => {
     let g = '';
     for (let i = 0; i <= 4; i++) {
       const v = lo + ((hi - lo) * i) / 4, y = Y(v);
-      g += `<line x1="${L}" y1="${y.toFixed(1)}" x2="${W - R}" y2="${y.toFixed(1)}" stroke="#e4e7f4"/><text x="${L - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#8a90b0">${E(fmt(v))}</text>`;
+      g += `<line x1="${L}" y1="${y.toFixed(1)}" x2="${W - R}" y2="${y.toFixed(1)}" stroke="#e4e7f4"/><text x="${L - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#8a90b0">${E(fmt(v))}</text>`;
     }
     const step = Math.ceil(f.labels.length / 7);
-    f.labels.forEach((l, i) => { if (i % step === 0) g += `<text x="${X(i).toFixed(1)}" y="${H - B + 14}" text-anchor="middle" font-size="9.5" fill="#4b5070">${E(l)}</text>`; });
+    f.labels.forEach((l, i) => { if (i % step === 0) g += `<text x="${X(i).toFixed(1)}" y="${H - B + 14}" text-anchor="middle" font-size="10.5" fill="#4b5070">${E(l)}</text>`; });
     f.series.forEach((s, k) => {
       const pts = s.values.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
       g += `<polyline points="${pts}" fill="none" stroke="${PAL[k % PAL.length]}" stroke-width="2.5" stroke-linejoin="round"/>`
         + s.values.map((v, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3" fill="${PAL[k % PAL.length]}"/>`).join('');
     });
     const legend = f.series.length > 1 || f.series[0].name
-      ? f.series.map((s, k) => `<text x="${L + k * 90}" y="${H - 4}" font-size="10" font-weight="700" fill="${PAL[k % PAL.length]}">● ${E(s.name)}</text>`).join('') : '';
+      ? f.series.map((s, k) => `<text x="${L + k * 90}" y="${H - 4}" font-size="11" font-weight="700" fill="${PAL[k % PAL.length]}">● ${E(s.name)}</text>`).join('') : '';
     return `<svg class="fg-svg" viewBox="0 0 ${W} ${H}">${g}${legend}</svg>${f.unit ? `<div class="fg-unit">単位：${E(f.unit)}</div>` : ''}`;
   }
 
@@ -437,7 +447,7 @@ const Figure = (() => {
     switch (f.type) {
       case 'flow':
         // 矢印は「次の手順」とセットにして、折り返しても矢印だけが行末に取り残されないようにする
-        const vert = f.nodes.reduce((n, x) => n + x.length, 0) > 24 || f.nodes.length > 5;   // 長い手順は縦並び（折り返しで矢印の向きが分かりにくくならない）
+        const vert = true;   // 手順は常に縦並び（横一列の細長い帯にならず、折り返しで矢印の向きも迷わない）
         return `<div class="fg-flow${vert ? ' vert' : ''}">${f.nodes.map((n, i) => `<div class="fg-step">${i ? '<span class="fg-arrow" aria-hidden="true">▶</span>' : ''}<div class="fg-node"><i>${i + 1}</i><span>${E(n)}</span></div></div>`).join('')}</div>`;
       case 'cycle': return svgCycle(f.nodes);
       case 'bar': return svgBar(f);
@@ -481,7 +491,7 @@ const FIGURE_RULES = `図表(figure)のルール（各セクションに "figure
   ・棒グラフ: {"type":"bar","title":"","unit":"","labels":[""],"values":[0]}  ／ 円グラフ: {"type":"pie","title":"","labels":[""],"values":[0]}
   ・折れ線: {"type":"line","title":"","unit":"","labels":[""],"series":[{"name":"","values":[0]}]}
   ・模式図（構造・位置関係・回路・しくみ。上の型で表せない時だけ）: {"type":"svg","title":"","svg":"<svg viewBox='0 0 320 200'>…</svg>","caption":""}
-    svgの書き方: JSON内で壊れないよう、svg内の属性値は必ずシングルクォート(')で書く。viewBox は '0 0 320 高さ'（高さ120〜260）。使える要素は rect/circle/ellipse/line/polyline/polygon/path/text/g/defs/marker のみ。
+    svgの書き方: JSON内で壊れないよう、svg内の属性値は必ずシングルクォート(')で書く。viewBox は '0 0 320 高さ'（高さは160〜240。横長の帯や縦長の図にしない。図は小さくてよいが、文字は font-size 12 以上で読めるように）。使える要素は rect/circle/ellipse/line/polyline/polygon/path/text/g/defs/marker のみ。
     すべての図形に fill と stroke を書く（淡い塗り #eef2ff #ecfdf5 #fff7ed ＋ 濃い線 #4f46e5 #10b981 #f59e0b #ef4444）。文字は <text x y font-size='12' text-anchor='middle'> で、1行10字以内（長い語は2つの text に分ける）、図形の中央または横に置き、他の文字や枠の外にはみ出させない（x は 20〜300、y は viewBox の内側）。
     矢印は <line> に marker-end='url(#a)' を付け、先頭に <defs><marker id='a' markerWidth='8' markerHeight='8' refX='6' refY='4' orient='auto'><path d='M0,0 L8,4 L0,8 z' fill='#4f46e5'/></marker></defs> を1回だけ定義する。全体で 2000字以内・要素 40個以内。
 - グラフの数値は、本文に書いてある値か、一般に確立した値だけを使う（本文にも書く）。創作した統計値は使わない。概念を示す図には数値を使わない。
