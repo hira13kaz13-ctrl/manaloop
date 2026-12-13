@@ -97,6 +97,60 @@ async function run() {
   T('SVG: 許可した要素は残る', /<rect/.test(clean) && /<text/.test(clean) && /安全/.test(clean));
   T('SVG: svg以外は拒否', Figure.sanitizeSVG('<div>x</div>') === '');
 
+  /* ---------- 図表: 実AIが起こしがちな崩れ（Gemini想定）への耐性 ---------- */
+  H('図表: 実AIの崩れへの耐性・不採用の理由');
+  const ins = (spec, text) => Figure.inspect(spec, text ? { text } : {});
+  T('別名type(Flowchart + steps)を受け入れる', ins({ type: 'Flowchart', steps: ['a', 'b', 'c'] }).type === 'flow');
+  T('type欠落でもnodesがあればflow', ins({ nodes: ['a', 'b'] }).type === 'flow');
+  T('table形式(headers+rows)をcompareに変換', ins({ type: 'table', headers: ['項目', '甲', '乙'], rows: [['色', '赤', '青'], ['形', '丸', '角']] }).fig?.columns?.length === 2);
+  T('bar: data配列(label/value)を受け入れる', ins({ type: 'bar', data: [{ label: 'a', value: 3 }, { label: 'b', value: 5 }] }).fig?.values?.join() === '3,5');
+  T('数値は "50%" や "1,200" でも読める', ins({ type: 'bar', labels: ['a', 'b'], values: ['50%', '1,200'] }).fig?.values?.join() === '50,1200');
+  T('null/"なし"/空オブジェクト/type=none は「図なし」', ['null', 'なし', '', {}, null, undefined, { type: null }, { type: 'none' }].every(v => ins(v).status === 'none'));
+  T('文章で書かれた図は不採用（理由つき）', ins('図：A→B→C のフロー図').status === 'rejected' && /文章/.test(ins('図：A→B→C のフロー図').why));
+  T('JSON文字列で書かれた図も読む', ins('{"type":"flow","nodes":["a","b"]}').status === 'ok');
+  T('壊れたJSON文字列は不採用', ins('{"type":"flow","nodes":[').status === 'rejected');
+  T('不明typeの理由が出る', /typeが不明/.test(ins({ type: 'sankey', nodes: [] }).why || ''));
+  T('ノード不足の理由が出る', /ノード/.test(ins({ type: 'cycle', nodes: ['a', 'b'] }).why || ''));
+  const longNode = ins({ type: 'flow', nodes: ['あ'.repeat(60), 'b'] }).fig.nodes[0];
+  T('長すぎる語は途中で切らずに「…」を付ける', longNode.endsWith('…') && longNode.length === 30, longNode);
+  T('数値グラフ: 本文に1つも出ない数値(3件以上)は不採用', /創作/.test(ins({ type: 'bar', labels: ['a', 'b', 'c'], values: [11, 22, 33] }, '本文には数値がない').why || ''));
+  T('数値グラフ: 本文に出る数値なら採用し根拠率を記録', ins({ type: 'bar', labels: ['a', 'b', 'c'], values: [68, 95, 99.7] }, '±1SDで68%、±2SDで95%、±3SDで99.7%').fig?.grounded === 100);
+  T('数値グラフ: 2件のみで本文に無いなら警告つきで採用', ins({ type: 'bar', labels: ['a', 'b'], values: [11, 22] }, '数値なし').warn?.length === 1);
+
+  const svgBase = body => `<svg viewBox='0 0 320 200'>${body}</svg>`;
+  const goodShapes = `<rect x='20' y='60' width='100' height='50' fill='#eef2ff' stroke='#4f46e5'/><text x='70' y='90' font-size='12' text-anchor='middle'>入力</text><circle cx='240' cy='85' r='35' fill='#ecfdf5' stroke='#10b981'/><text x='240' y='90' font-size='12' text-anchor='middle'>結果</text>`;
+  const sv = x => Figure.inspect({ type: 'svg', svg: x });
+  T('SVG: シングルクォートの属性（プロンプトの書式）を受け入れる', sv(svgBase(goodShapes)).status === 'ok');
+  T('SVG: コードフェンスと前置きを除去', sv('```svg\n' + svgBase(goodShapes) + '\n```').status === 'ok');
+  T('SVG: 単独の & や &nbsp; があっても読める', sv(svgBase(goodShapes.replace('入力', 'A&B&nbsp;C'))).status === 'ok');
+  const lenient = sv(`<svg viewBox='0 0 320 200'><line x1='10' y1='10' x2='60' y2='10' stroke='#333'>${goodShapes}</svg>`);
+  T('SVG: 閉じ忘れ（HTML風の<line>）を自動修復し、入れ子の図形も救う', lenient.status === 'ok' && /<rect/.test(lenient.fig.svg) && lenient.warn.some(w => /修復/.test(w)), JSON.stringify(lenient.warn || lenient.why));
+  const styled = sv(svgBase(`<rect x='20' y='60' width='100' height='50' style='fill:#fde68a;stroke:#b45309;stroke-width:2'/><text x='70' y='90' text-anchor='middle'>枠</text><circle cx='240' cy='85' r='35' class='x' style='fill:#fff;behavior:url(x.htc)'/>`));
+  T('SVG: style属性の fill/stroke を属性へ変換し、危険な指定は捨てる', styled.status === 'ok' && /fill="#fde68a"/.test(styled.fig.svg) && !/behavior|style=|class="x"/.test(styled.fig.svg), styled.fig?.svg);
+  const bare = sv(svgBase(`<rect x='20' y='60' width='100' height='50'/><circle cx='240' cy='85' r='35'/><line x1='120' y1='85' x2='205' y2='85'/><text x='70' y='90'>あ</text>`));
+  T('SVG: fill/strokeが省略されても黒塗り・線なしにならない', bare.status === 'ok' && /<rect[^>]*fill="#eef1fb"/.test(bare.fig.svg) && /<line[^>]*stroke=/.test(bare.fig.svg) && /<text[^>]*font-size/.test(bare.fig.svg), bare.fig?.svg);
+  const over = sv(svgBase(`<rect x='200' y='60' width='100' height='50' fill='#fff' stroke='#333'/><text x='290' y='90' font-size='14' text-anchor='middle'>とても長い見出し文字列です</text><circle cx='60' cy='85' r='30' fill='#fff' stroke='#333'/>`));
+  T('SVG: 文字が枠からはみ出す場合は表示範囲を広げて全体を見せる', over.status === 'ok' && over.stat.grew && Number(over.fig.svg.match(/viewBox="([^"]+)"/)[1].split(' ')[2]) > 320, over.why || over.fig?.svg);
+  T('SVG: 枠から極端に離れた要素は不採用', /はみ出し/.test(sv(svgBase(`<rect x='900' y='900' width='50' height='50' fill='#fff' stroke='#333'/><text x='30' y='30'>左上</text><circle cx='20' cy='20' r='5' fill='#fff' stroke='#333'/>`)).why || ''));
+  const clash = '<text x="150" y="100" font-size="12" text-anchor="middle">重なり文字</text>'.repeat(4);
+  T('SVG: 文字がひどく重なる図は不採用', /重なり/.test(sv(svgBase(goodShapes + clash)).why || ''));
+  T('SVG: 文字がない図は不採用', /文字/.test(sv(svgBase(`<rect x='1' y='1' width='9' height='9' fill='#fff' stroke='#333'/><circle cx='50' cy='50' r='9' fill='#fff' stroke='#333'/><line x1='1' y1='1' x2='9' y2='9' stroke='#333'/>`)).why || ''));
+  const mk = sv(svgBase(`<defs><marker id='a' markerWidth='8' markerHeight='8' refX='6' refY='4' orient='auto'><path d='M0,0 L8,4 L0,8 z' fill='#4f46e5'/></marker></defs>${goodShapes}<line x1='120' y1='85' x2='200' y2='85' stroke='#4f46e5' marker-end='url(#a)'/>`));
+  const mkId = (mk.fig?.svg.match(/<marker[^>]*id="([^"]+)"/) || [])[1], mkRef = (mk.fig?.svg.match(/marker-end="url\(#([^)]+)\)"/) || [])[1];
+  T('SVG: 矢印markerのidは図ごとに一意化され、参照も追従する', mkId && mkId === mkRef && /^fg\d+-a$/.test(mkId), `${mkId} / ${mkRef}`);
+  const again = Figure.sanitizeSVG(mk.fig.svg);
+  T('SVG: 無害化は繰り返しても壊れない（保存→再描画）', !!again && /<marker/.test(again) && (again.match(/marker-end="url\(#([^)]+)\)"/) || [])[1] === (again.match(/<marker[^>]*id="([^"]+)"/) || [])[1]);
+  T('SVG: 外部参照・イベント属性は引き続き除去', !/onload|href|http/i.test(Figure.sanitizeSVG(svgBase(goodShapes + `<rect x='1' y='1' width='5' height='5' fill='url(http://e)' onload='x()'/>`))));
+
+  const docStat = {};
+  const flowSec = i => ({ heading: `節${i}`, body: `本文${i}`, points: [`点${i}`], figure: { type: 'flow', nodes: ['a', 'b', 'c'] } });
+  const nd = normalizeDoc({ title: 't', sections: [...Array.from({ length: 8 }, (_, i) => flowSec(i + 1))] }, 'A', docStat);
+  T('図の上限: 8節すべてに図があっても上限(4個)で止める', nd.sections.filter(s => s.figure).length === 4 && docStat.capped === 4 && docStat.cap === 4, JSON.stringify({ cap: docStat.cap, capped: docStat.capped }));
+  const st2 = {};
+  normalizeDoc({ title: 't', sections: [flowSec(1), { ...flowSec(2), figure: 'null' }, { ...flowSec(3), figure: { type: 'flow', nodes: ['x'] } }, { ...flowSec(4), figure: '図を入れたい' }, { heading: 'h', body: 'b', points: ['p'] }] }, 'B', st2);
+  T('図表の集計: 提案/採用/不採用と理由・生データが残る', st2.proposed === 3 && st2.accepted === 1 && st2.rejected.length === 2 && /ノード/.test(st2.rejected[0].why) && st2.rejected[0].raw.includes('"x"'), JSON.stringify(st2.rejected));
+  T('プロンプト: svgの属性はシングルクォート指定・各節にfigureを書く指示', /シングルクォート/.test(FIGURE_RULES) && /"figure" を必ず書く/.test(FIGURE_RULES));
+
   /* ---------- パイプライン ---------- */
   async function newCourse() {
     const plan = await genPlan({ goal: 'x', intensity: 'standard', sources: [{ kind: 'text', name: 't', text: 'あ' }] });

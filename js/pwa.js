@@ -80,7 +80,9 @@ const PWA = {
     let install;
     if (PWA.isStandalone()) install = row(true, 'ホーム画面のアプリとして起動中', 'アドレスバーのない全画面で使えています。');
     else if (PWA.deferred) install = row(null, 'ホーム画面に追加できます', '<button class="btn primary sm" id="pwaInstall">ホーム画面に追加</button>');
-    else if (PWA.isIOS()) install = row(null, 'iPad / iPhone：ホーム画面に追加', `Safari で開き、画面の${ic('share', 'inl')}<b>共有ボタン</b> →「<b>ホーム画面に追加</b>」→「追加」。<br>※ Chrome など他のブラウザではなく <b>Safari</b> で行ってください。`);
+    else if (PWA.isIOS()) install = row(null, 'iPad / iPhone：ホーム画面に追加', `Safari で開き、画面の${ic('share', 'inl')}<b>共有ボタン</b> →「<b>ホーム画面に追加</b>」→「追加」。
+      <br>※ Chrome など他のブラウザではなく <b>Safari</b> で行ってください。
+      <br><b>⚠ ホーム画面のアプリは、Safariとは別の保存領域</b>です。Safariで作ったコースは自動では引き継がれません。追加する<b>前</b>に「設定 → バックアップを書き出す」、追加した<b>アプリ側</b>で「バックアップを読み込む」を行ってください（ファイルは「ファイル」アプリ経由で渡せます）。`);
     else install = row(null, 'ホーム画面に追加', 'Chrome / Edge ではアドレスバー右のインストールボタン、またはメニュー →「アプリをインストール」。');
 
     const swRow = {

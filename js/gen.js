@@ -89,20 +89,36 @@ function normalizePlan(j) {
     })),
   };
 }
-function normalizeDoc(d, prefix) {
+/** 1つの学習テキストに付ける図の上限（出力量と読みやすさのため） */
+const figureCap = n => Math.min(5, Math.max(2, Math.ceil(n / 2)));
+const rawFig = f => { try { return (typeof f === 'string' ? f : JSON.stringify(f)).slice(0, 700); } catch { return String(f).slice(0, 200); } };
+
+/** fstat を渡すと、図表の採用/不採用の集計（実AIの診断用）が入る */
+function normalizeDoc(d, prefix, fstat) {
   const secs = arr(d?.sections).filter(s => s && (s.heading || s.body));
   if (!secs.length) throw new Error('学習テキストを作成できませんでした。もう一度お試しください。');
-  return {
-    title: str(d.title),
-    lead: str(d.lead),
-    sections: secs.map((s, i) => ({
-      heading: str(s.heading, `セクション${i + 1}`),
-      body: str(s.body),
-      points: arr(s.points).map(p => str(typeof p === 'object' ? p?.text : p).replace(/^[-・\s]+/, ''))
-        .filter(Boolean).map((t, j) => ({ id: `${prefix}${i + 1}-${j + 1}`, text: t })),
-      figure: Figure.normalize(s.figure),   // 図表（任意）。壊れた仕様は捨てる
-    })),
-  };
+  const fs = Object.assign(fstat || {}, { prefix, sections: secs.length, cap: figureCap(secs.length), proposed: 0, accepted: 0, rejected: [], accepts: [], capped: 0, warns: [] });
+  const sections = secs.map((s, i) => {
+    const points = arr(s.points).map(p => str(typeof p === 'object' ? p?.text : p).replace(/^[-・\s]+/, ''))
+      .filter(Boolean).map((t, j) => ({ id: `${prefix}${i + 1}-${j + 1}`, text: t }));
+    // 図表（任意）。壊れた仕様・根拠のない数値の図は捨てる
+    const ins = Figure.inspect(s.figure, { text: str(s.body) + '\n' + points.map(p => p.text).join('\n') });
+    let figure = null;
+    if (ins.status !== 'none') {
+      fs.proposed++;
+      if (ins.status === 'ok') {
+        if (fs.accepted >= fs.cap) { fs.capped++; fs.rejected.push({ sec: i + 1, type: ins.type, why: `上限(${fs.cap}個)超過`, raw: '' }); }
+        else {
+          figure = ins.fig; fs.accepted++;
+          fs.accepts.push({ sec: i + 1, type: ins.type, ...(ins.stat ? { svg: ins.stat } : {}), ...(ins.fig.grounded != null ? { grounded: ins.fig.grounded } : {}) });
+          ins.warn.forEach(w => fs.warns.push(`第${i + 1}節 ${ins.type}: ${w}`));
+        }
+      } else fs.rejected.push({ sec: i + 1, type: ins.type, why: ins.why, raw: rawFig(s.figure) });
+    }
+    return { heading: str(s.heading, `セクション${i + 1}`), body: str(s.body), points, figure };
+  });
+  if (fs.proposed) GEN.log('figures', { prefix, sections: fs.sections, proposed: fs.proposed, accepted: fs.accepted, rejected: fs.rejected.length });
+  return { title: str(d.title), lead: str(d.lead), sections };
 }
 
 /** 選択肢の番号を柔軟に読む（0始まり数値 / "A" / 選択肢の文面） */
@@ -490,7 +506,8 @@ ${courOutline(c, k)}
 - A4の学習プリントとして読む想定。${I.sections}個のセクションで構成（A4で複数枚になってよい。内容は省略せず十分に説明する）。
 - 各セクション: heading(見出し)、body(本文)、points(このセクションで必ず押さえるべきチェックポイントを${I.points}個。後で1つずつ確認テストになる)。`;
   GEN.say(`第${k + 1}クールの学習テキストを作成中…`);
-  const doc = normalizeDoc(await genDoc({ ctx, task, nSections: I.sections, sources, signal, label: `A${k + 1}` }), 'A');
+  const figA = {};
+  const doc = normalizeDoc(await genDoc({ ctx, task, nSections: I.sections, sources, signal, label: `A${k + 1}` }), 'A', figA);
   const { qs, qa } = await genTest({
     head: `第${k + 1}クール「${cour.title}」ミニテスト（Input①の確認）`,
     sections: sectionsOf(doc, { bodyMax: 2500 }),
@@ -501,7 +518,7 @@ ${courOutline(c, k)}
   });
   doc.test = qs;
   cour.in1 = doc;
-  cour.qa = { ...(cour.qa || {}), mini: qa };
+  cour.qa = { ...(cour.qa || {}), mini: qa, figA };
 }
 
 async function genPartB(c, k, signal) {
@@ -529,7 +546,8 @@ ${unsure.length ? '学習者が「あいまい/まだ」と自己評価したポ
 - 誤答・あいまいなポイントがあれば、別の角度から丁寧に解説し直すセクションを必ず含める。
 - ${I.sections}個のセクション（A4で複数枚になってよい）。各セクションに points を${I.points}個。`;
   GEN.say('Input② を作成中…');
-  const doc = normalizeDoc(await genDoc({ ctx, task, nSections: I.sections, sources, signal, label: `B${k + 1}` }), 'B');
+  const figB = {};
+  const doc = normalizeDoc(await genDoc({ ctx, task, nSections: I.sections, sources, signal, label: `B${k + 1}` }), 'B', figB);
   const prevList = cour.in1.test.slice(0, 40).map(q => '  · ' + plainQ(q)).join('\n');
   const { qs, qa } = await genTest({
     head: `第${k + 1}クール「${cour.title}」本テスト（Input①＋②の総合）`,
@@ -548,7 +566,7 @@ ${wrongQs.length ? '- ミニテストで誤答した内容は、形式を変え�
   });
   doc.test = qs;
   cour.in2 = doc;
-  cour.qa = { ...(cour.qa || {}), main: qa };
+  cour.qa = { ...(cour.qa || {}), main: qa, figB };
 }
 
 /** 総まとめ：クールごとに分割して全チェックポイントを網羅 ＋ 複数クールにまたがる統合問題 */

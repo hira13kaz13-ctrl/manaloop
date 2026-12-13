@@ -274,6 +274,21 @@ function route() {
   go('/');
 }
 
+/* ---------- バックアップのリマインド（端末のデータが消えても戻せるように） ---------- */
+const BACKUP_DAYS = 14;
+function backupAgeDays() {
+  if (!App.courses.size) return null;
+  const ref = UIPrefs.lastBackup || Math.min(...[...App.courses.values()].map(c => c.createdAt || Date.now()));
+  return Math.floor((Date.now() - ref) / 864e5);
+}
+function backupBannerHTML() {
+  const d = backupAgeDays();
+  if (d == null || d < BACKUP_DAYS || (UIPrefs.backupSnooze || 0) > Date.now()) return '';
+  return `<section class="backup-box"><div class="bk-txt">${ic('download')}<div><b>バックアップをおすすめします</b>
+    <small>${UIPrefs.lastBackup ? `最後に書き出してから ${d}日` : 'まだ一度も書き出していません'}。端末の故障・ブラウザのデータ削除に備えて、ファイルに保存しておくと安心です。</small></div></div>
+    <div class="bk-btns"><button class="btn sm primary" data-go="/settings">書き出す</button><button class="btn sm" data-bk-later>あとで</button></div></section>`;
+}
+
 /* ================= ホーム ================= */
 function viewHome() {
   setBar({ title: APP_NAME, sub: 'なんでも学習サポーター', actions: [{ icon: 'settings', label: '設定', go: '/settings' }] });
@@ -288,6 +303,7 @@ function viewHome() {
         <span class="due-num">${r.i + 1}</span><span class="due-txt"><b>${esc(r.k.title)}</b><small>${esc(r.c.title)}</small></span>
         <span class="due-when">${dueLabel(r.due)}</span>${ic('chevR')}</button>`).join('')}</div>
     </section>` : ''}
+    ${backupBannerHTML()}
     ${weakBoxHTML()}
     <button class="btn primary big btn-new" data-go="/new">${ic('plus')} 新しい学びを始める</button>
     ${courses.length ? `<h2 class="sec-title">学習中のコース</h2>
@@ -297,6 +313,7 @@ function viewHome() {
       <h2>学びたいものを送るだけ</h2>
       <p>テキスト・写真・PDF・Wordから、AIが<br><b>学習テキスト → テスト → 復習</b>のコースを作ります。</p>
       <button class="btn" id="btnDemo">${ic('book')} デモコースで試してみる</button>
+      ${PWA.isStandalone() && PWA.isIOS() ? `<p class="muted small ios-note">Safariで作ったコースがここに無いときは、ホーム画面のアプリは<b>別の保存領域</b>だからです。Safari側の「設定 → バックアップを書き出す」で保存し、このアプリの「設定 → バックアップを読み込む」で移せます。</p>` : ''}
     </div>`}
     ${courses.length ? `<section class="card cal-card foldable ${UIPrefs.folds.cal ? 'folded' : ''}">
       <div class="cal-title">${ic('calendar')}<b>復習カレンダー</b><span class="muted small">${reviews.length ? `予定 ${reviews.length}件` : '復習予定なし'}</span>${foldBtn('cal')}</div>
@@ -307,6 +324,10 @@ function viewHome() {
   const demo = $('#btnDemo');
   if (demo) demo.onclick = addDemo;
   v.onclick = e => {
+    if (e.target.closest('[data-bk-later]')) { UIPrefs.backupSnooze = Date.now() + 7 * 864e5; saveUI(); e.target.closest('.backup-box').remove(); return; }
+    const evAdd = e.target.closest('[data-evadd]'), evDel = e.target.closest('[data-evdel]');
+    if (evAdd) { addUserEvent(+evAdd.dataset.evadd).then(ok => { if (ok) $('#calBox').innerHTML = calendarHTML(); }); return; }
+    if (evDel) { UIPrefs.events = userEvents().filter(x => x.id !== evDel.dataset.evdel); saveUI(); $('#calBox').innerHTML = calendarHTML(); return; }
     const nav = e.target.closest('[data-calnav]');
     const day = e.target.closest('[data-cal]');
     if (!nav && !day) return;
@@ -344,6 +365,8 @@ function calendarHTML() {
     (byDay.get(d) || byDay.set(d, []).get(d)).push(r);
   });
   const act = activityDays();
+  const evByDay = new Map();
+  userEvents().forEach(e => (evByDay.get(e.at) || evByDay.set(e.at, []).get(e.at)).push(e));
   const lead = new Date(cal.y, cal.m, 1).getDay();
   const len = new Date(cal.y, cal.m + 1, 0).getDate();
   let cells = '';
@@ -351,8 +374,9 @@ function calendarHTML() {
   for (let d = 1; d <= len; d++) {
     const ts = startOfDay(new Date(cal.y, cal.m, d));
     const items = byDay.get(ts) || [];
-    const dots = items.slice(0, 3).map(r => `<i style="background:${r.k.color}"></i>`).join('') + (items.length > 3 ? `<small>+${items.length - 3}</small>` : '');
-    cells += `<button class="cal-cell ${ts === today ? 'today' : ''} ${ts === cal.sel ? 'sel' : ''} ${items.length ? 'has' : ''} ${ts < today ? 'past' : ''}" data-cal="${ts}">
+    const evs = evByDay.get(ts) || [];
+    const dots = items.slice(0, 3).map(r => `<i style="background:${r.k.color}"></i>`).join('') + (items.length > 3 ? `<small>+${items.length - 3}</small>` : '') + (evs.length ? '<i class="ev" title="自分の予定"></i>' : '');
+    cells += `<button class="cal-cell ${ts === today ? 'today' : ''} ${ts === cal.sel ? 'sel' : ''} ${items.length || evs.length ? 'has' : ''} ${ts < today ? 'past' : ''}" data-cal="${ts}">
       <span class="cd">${d}</span><span class="dots">${dots}</span>${act.get(ts) ? '<em class="did" title="学習した日">✓</em>' : ''}</button>`;
   }
   const items = byDay.get(cal.sel) || [];
@@ -361,15 +385,39 @@ function calendarHTML() {
     ? items.map(r => `<button class="due-item flat" data-go="/c/${r.c.id}/k/${r.i}/review" style="--c:${r.k.color}">
         <span class="due-num">${r.i + 1}</span><span class="due-txt"><b>${esc(r.k.title)}</b><small>${esc(r.c.title)}</small></span>
         <span class="due-when">${dueLabel(r.due)}</span>${ic('chevR')}</button>`).join('')
-    : `<p class="muted small cal-empty">${act.get(cal.sel) ? `この日は ${act.get(cal.sel)}件 学習しました ✓` : 'この日の復習予定はありません'}</p>`;
+    : (evByDay.get(cal.sel) ? '' : `<p class="muted small cal-empty">${act.get(cal.sel) ? `この日は ${act.get(cal.sel)}件 学習しました ✓` : 'この日の予定はありません'}</p>`);
+  const evPanel = (evByDay.get(cal.sel) || []).map(e => `<div class="ev-item"><i></i><span>${esc(e.text)}</span><button class="icon-btn sm" data-evdel="${esc(e.id)}" aria-label="予定を削除">${ic('x')}</button></div>`).join('');
   return `<div class="cal-nav">
       <button class="icon-btn sm" data-calnav="-1" aria-label="前の月">${ic('chevL')}</button>
       <b>${cal.y}年${cal.m + 1}月</b>
       <button class="icon-btn sm" data-calnav="1" aria-label="次の月">${ic('chevR')}</button>
       <button class="btn sm cal-today" data-calnav="today">今日</button></div>
     <div class="cal-grid">${WEEK.map((w, i) => `<span class="cal-w ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</span>`).join('')}${cells}</div>
-    <div class="cal-sel">${selD.getMonth() + 1}月${selD.getDate()}日（${WEEK[selD.getDay()]}）${items.length ? ` · 復習 ${items.length}件` : ''}</div>
-    <div class="cal-list">${panel}</div>`;
+    <div class="cal-sel"><span>${selD.getMonth() + 1}月${selD.getDate()}日（${WEEK[selD.getDay()]}）${items.length ? ` · 復習 ${items.length}件` : ''}</span><button class="btn sm" data-evadd="${cal.sel}">${ic('plus')} 予定を追加</button></div>
+    <div class="cal-list">${panel}${evPanel}</div>`;
+}
+
+/* ---------- 自分の予定（復習カレンダーに手動で追加するメモ） ---------- */
+const userEvents = () => arr(UIPrefs.events).filter(e => e && e.at && e.text);
+const ymd = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+async function addUserEvent(day) {
+  const ok = await modal({
+    title: '予定を追加',
+    body: `<label class="fld">予定の内容<input id="evText" type="text" maxlength="40" placeholder="例：統計の模試／レポート提出" autocomplete="off"></label>
+      <label class="fld">日付<input id="evDate" type="date" value="${ymd(day)}"></label>`,
+    buttons: [{ label: 'キャンセル', value: false }, { label: '追加', value: true, cls: 'primary' }],
+  });
+  if (!ok) return false;
+  const text = ($('#evText').value || '').trim().slice(0, 40);
+  const m = String($('#evDate').value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!text || !m) { toast('内容と日付を入れてください'); return false; }
+  const at = startOfDay(new Date(+m[1], +m[2] - 1, +m[3]));
+  const list = userEvents().filter(e => e.at > Date.now() - 400 * 864e5);   // 古い予定は1年ほどで整理
+  list.push({ id: uid(), at, text });
+  UIPrefs.events = list.slice(-300);
+  saveUI();
+  if (App.cal) { const d = new Date(at); App.cal.y = d.getFullYear(); App.cal.m = d.getMonth(); App.cal.sel = at; }
+  return true;
 }
 
 function weakBoxHTML() {
@@ -597,6 +645,7 @@ function viewCourse(c) {
     </section>
     ${weakCourseHTML(c)}
     ${bookCardHTML(c)}
+    ${scoreChartHTML(c)}
     ${c.cours.map((k, i) => courCard(c, k, i)).join('')}
     <div class="cour final ${done ? '' : 'locked'}">
       <button class="cour-head" ${done ? `data-go="/c/${c.id}/final"` : 'disabled'}>
@@ -608,6 +657,45 @@ function viewCourse(c) {
     </div>
   </div>`;
   bindFolds(v);
+}
+/* ---------- 正答率の推移 ---------- */
+const SCORE_KIND = { mini: ['ミニ', '#0ea5e9'], main: ['本テスト', '#4f46e5'], rtest: ['復習', '#f59e0b'], final: ['総まとめ', '#e11d48'], drill: ['解き直し', '#10b981'] };
+/** 受験の記録（新しいデータは c.scoreLog、それ以前のデータは各クールの結果から復元）を時系列にそろえる */
+function scoreSeries(c) {
+  const m = new Map();
+  const add = (kind, k, o) => {
+    if (!o?.at || !o.total) return;
+    const key = o.attempt || `${kind}${k}${o.at}`;
+    m.set(key, { key, at: o.at, kind, k, correct: o.correct, total: o.total });
+  };
+  c.cours.forEach((cour, k) => { add('mini', k, cour.progress.mini); add('main', k, cour.progress.main); add('rtest', k, cour.progress.lastReview); });
+  arr(c.finalProgress?.results).forEach(r => add('final', null, r));
+  arr(c.drill?.results).forEach(r => add('drill', null, r));
+  arr(c.scoreLog).forEach(e => m.set(e.key, e));
+  return [...m.values()].sort((a, b) => a.at - b.at);
+}
+function scoreChartHTML(c) {
+  const all = scoreSeries(c);
+  if (all.length < 2) return '';
+  const pts = all.slice(-20);
+  const W = 320, H = 170, L = 34, R = 20, Tp = 12, B = 28;
+  const X = i => L + (pts.length === 1 ? 0 : (i * (W - L - R)) / (pts.length - 1));
+  const Y = r => Tp + (1 - r) * (H - Tp - B);
+  const pc = e => e.correct / e.total;
+  let g = [0, 0.5, 0.8, 1].map(v => `<line x1="${L}" y1="${Y(v).toFixed(1)}" x2="${W - R}" y2="${Y(v).toFixed(1)}" stroke="${v === 0.8 ? '#86efac' : '#e4e7f4'}" ${v === 0.8 ? 'stroke-dasharray="4 3"' : ''}/><text x="${L - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#8a90b0">${Math.round(v * 100)}</text>`).join('');
+  g += `<polyline points="${pts.map((e, i) => `${X(i).toFixed(1)},${Y(pc(e)).toFixed(1)}`).join(' ')}" fill="none" stroke="#a5b4fc" stroke-width="2" stroke-linejoin="round"/>`;
+  g += pts.map((e, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(pc(e)).toFixed(1)}" r="4.2" fill="${SCORE_KIND[e.kind][1]}" stroke="#fff" stroke-width="1.5"><title>${esc(SCORE_KIND[e.kind][0])} ${e.correct}/${e.total}（${Math.round(pc(e) * 100)}%）${fmtDate(e.at)}</title></circle>`).join('');
+  const step = Math.ceil(pts.length / 6);
+  g += pts.map((e, i) => (i % step === 0 || i === pts.length - 1) ? `<text x="${X(i).toFixed(1)}" y="${H - B + 13}" text-anchor="middle" font-size="9.5" fill="#4b5070">${fmtDate(e.at)}</text>` : '').join('');
+  const kinds = [...new Set(pts.map(e => e.kind))];
+  const avg = Math.round((pts.reduce((s, e) => s + pc(e), 0) / pts.length) * 100);
+  const last = Math.round(pc(pts[pts.length - 1]) * 100), first = Math.round(pc(pts[0]) * 100);
+  const key = 'score-' + c.id;
+  return `<section class="card score-card foldable ${UIPrefs.folds[key] ? 'folded' : ''}">
+    <div class="cal-title">${ic('award')}<b>正答率の推移</b><span class="muted small">直近${pts.length}回 · 平均 ${avg}% · 最新 ${last}%（${last >= first ? '+' : ''}${last - first}pt）</span>${foldBtn(key)}</div>
+    <div class="fold-body"><svg class="fg-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="正答率の推移">${g}</svg>
+      <div class="score-legend">${kinds.map(k => `<span><i style="background:${SCORE_KIND[k][1]}"></i>${SCORE_KIND[k][0]}</span>`).join('')}<span class="muted">点線＝80%</span></div></div>
+  </section>`;
 }
 function bookCardHTML(c) {
   const n = c.cours.reduce((m, k) => m + (k.in1 ? 1 : 0) + (k.in2 ? 1 : 0), 0);
@@ -715,7 +803,27 @@ function paginate(blocks, labels, color) {
   const over = el => el.scrollHeight > el.clientHeight + 1;
   const tmp = document.createElement('div');
   let forceNew = false;
-  for (const blk of blocks) {
+  /** はみ出す表・箇条書きは、行（項目）の途中で次の段へ分ける（表は見出し行をくり返す）。分けた残りのHTMLを返す */
+  const splitBlock = (el, col) => {
+    const host = el.querySelector(':scope > .md-table > table > tbody') || el.querySelector(':scope > ul, :scope > ol');
+    if (!host || host.children.length < 4) return null;
+    const items = [...host.children];
+    const full = el.cloneNode(true);   // 分ける前の複製（残り側の元になる）
+    let k = items.length;
+    while (k > 2 && over(col)) items[--k].remove();
+    if (over(col) || k >= items.length) { items.slice(k).forEach(x => host.appendChild(x)); return null; }
+    if (items.length - k === 1 && k > 2) host.removeChild(items[--k]);   // 最後の1行だけが次に送られるのを避ける
+    const rest = full;
+    const rh = rest.querySelector(':scope > .md-table > table > tbody') || rest.querySelector(':scope > ul, :scope > ol');
+    [...rh.children].slice(0, k).forEach(x => x.remove());
+    if (rh.localName === 'ol') rh.setAttribute('start', String((parseInt(host.getAttribute('start'), 10) || 1) + k));
+    rest.dataset.a = (el.dataset.a || '') + '~';
+    delete rest.dataset.keep;
+    return rest.outerHTML;
+  };
+  const queue = blocks.slice();
+  while (queue.length) {
+    const blk = queue.shift();
     tmp.innerHTML = blk.html;
     const el = tmp.firstElementChild;
     if (blk.keep) el.dataset.keep = '1';
@@ -723,6 +831,10 @@ function paginate(blocks, labels, color) {
     if (blk.span && ci === 0 && !colOf().children.length) { sheet.querySelector('.sheet-top').appendChild(el); continue; }
     let col = colOf();
     col.appendChild(el);
+    if (over(col)) {
+      const restHtml = splitBlock(el, col);
+      if (restHtml) { queue.unshift({ ...blk, html: restHtml, keep: false, span: false }); nextCol(blk.di); continue; }
+    }
     if (over(col) && col.children.length > 1) {
       // 入りきらない → 次の段（次のページ）へ。見出しだけが段末に残らないよう、直前の見出しも一緒に送る
       const move = [el];
@@ -731,6 +843,10 @@ function paginate(blocks, labels, color) {
       nextCol(blk.di);
       col = colOf();
       move.forEach(m => col.appendChild(m));
+      if (over(col)) {   // 次の段でもはみ出す長い表・箇条書きは、そこで行ごとに分ける
+        const restHtml = splitBlock(el, col);
+        if (restHtml) { queue.unshift({ ...blk, html: restHtml, keep: false, span: false }); nextCol(blk.di); continue; }
+      }
     }
     if (over(col)) { col.closest('.sheet').classList.add('tall'); forceNew = true; }   // 1ブロックで段を超える（長い表など）は、そのページだけ縦に伸ばす
   }
@@ -839,13 +955,22 @@ function mountDocs(c, cfg) {
   const docs = items.map(it => [it.key, it.d]);
   const labels = cfg.labels || items.map(it => `COUR ${it.k + 1} · ${it.key === 'in1' ? 'INPUT① 基礎' : 'INPUT② 発展'}`);
   const tocLabels = cfg.tocLabels || labels;
-  setBar({ ...cfg.bar, actions: [{ icon: 'list', label: '目次', onClick: () => openToc() }] });
+  setBar({ ...cfg.bar, actions: [
+    { icon: 'download', label: '印刷・PDF保存', onClick: () => printSheets() },
+    { icon: 'list', label: '目次', onClick: () => openToc() },
+  ] });
+  /** A4の用紙をそのまま印刷（ブラウザの印刷画面で「PDFに保存」を選べばPDFになる） */
+  function printSheets() {
+    if (!$('.sheet', reader())) return toast('A4表示にすると、紙のレイアウトのまま印刷・PDF保存できます（下のバーの「全幅/A4」ボタン）', 4500);
+    toast('印刷画面で「PDFに保存」を選ぶとPDFにできます', 2500);
+    setTimeout(() => window.print(), 400);
+  }
   const blocks = (cfg.cover ? [cfg.cover] : []).concat(items.flatMap((it, di) => docBlocks(it.d, di, it.key, it.k, it.cour, di === 0 ? (cfg.reviewHead || '') : '', { book: !!cfg.book })));
   const progOf = k => c.cours[k].progress;
 
   const v = $('#view');
   v.className = 'v-reader';
-  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers" id="papers" style="--c:${cfg.color}"></div></div></div>
+  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers-fit"><div class="papers" id="papers" style="--c:${cfg.color}"></div></div></div></div>
     <div class="pos-pill" id="posPill">
       <button data-nav="prev" aria-label="前へ">${ic('chevL')}</button>
       <button class="pp-main" data-nav="toc" aria-label="目次を開く"><span id="ppPos"></span><small id="ppSec"></small></button>
@@ -1025,6 +1150,20 @@ function mountReader(c, pr, kind, opts = {}) {
   const modeKey = () => (isA4() ? 'a4' : 'flow');
   const fit = () => (isA4() ? Math.min(1.3, (reader.clientWidth - 20) / PAGE_W) : 1);
   let scale = 1, layoutAt = 0, rendered = null;
+  const fitBox = papers.parentElement;
+  /** A4(transform)のとき、スクロール領域の大きさを拡大後の寸法に合わせる */
+  function sizeFit() {
+    if (rendered) {
+      fitBox.style.width = (PAGE_W * scale).toFixed(1) + 'px';
+      fitBox.style.height = (papers.offsetHeight * scale).toFixed(1) + 'px';
+    } else { fitBox.style.width = ''; fitBox.style.height = ''; }
+  }
+  let ro = null;
+  if (window.ResizeObserver) {
+    ro = new ResizeObserver(() => { if (rendered) { sizeFit(); } });
+    ro.observe(papers);
+    App.cleanups.push(() => ro.disconnect());
+  }
   function layout(s, fx = 0, fy = 0) {
     layoutAt = Date.now();
     s = clamp(s, 0.3, 3);
@@ -1035,8 +1174,17 @@ function mountReader(c, pr, kind, opts = {}) {
     scale = s;
     papers.classList.toggle('flow', !a4);
     papers.style.setProperty('--pw', (a4 ? PAGE_W : Math.max(240, (reader.clientWidth - 16) / s)) + 'px');
-    papers.style.zoom = s;
+    if (a4) {
+      // A4は「紙の実寸(794px)で組んだものを拡大縮小して見せる」。CSS zoomだと拡大率ごとに文字の折り返しが変わる
+      // （特にiOS/WebKit）ため、transformで見た目だけを拡縮し、1行の文字数・改ページを常に同じにする。
+      papers.style.zoom = '';
+      papers.style.transform = `scale(${s})`;
+    } else {
+      papers.style.transform = '';
+      papers.style.zoom = s;
+    }
     if (changed) { opts.render?.(a4); rendered = a4; }
+    sizeFit();
     if (changed && pos) { reader.scrollLeft = 0; opts.restore?.(pos); }
     else if (!changed) { reader.scrollLeft = cx * s - fx; reader.scrollTop = cy * s - fy; }
     $('#zLbl').textContent = Math.round(s * 100) + '%';
@@ -1157,6 +1305,13 @@ function applyResults(c, kind, k, qs, oks, attempt) {
   const correct = oks.filter(Boolean).length;
   const total = qs.length;
   const res = { at: Date.now(), attempt, correct, total, wrongIds: qs.filter((q, i) => !oks[i]).map(q => q.id) };
+  if (total) {   // 正答率の推移用の記録（同じ答案の再採点は上書き）
+    const log = (c.scoreLog ||= []);
+    const entry = { key: attempt || `${kind}${k}${res.at}`, at: res.at, kind, k: kind === 'final' || kind === 'drill' ? null : k, correct, total };
+    const ix = log.findIndex(e => e.key === entry.key);
+    if (ix >= 0) log[ix] = entry; else log.push(entry);
+    if (log.length > 200) log.splice(0, log.length - 200);
+  }
   const byPoint = new Map();
   qs.forEach((q, i) => {
     const ref = pointRef(kind, k, q.point);
@@ -1363,8 +1518,8 @@ async function viewTest(c, k, kind) {
 
   const v = $('#view');
   v.className = 'v-reader';
-  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers" id="papers" style="--c:${color}">
-      <article class="paper test-paper" id="tpaper"></article></div></div></div>
+  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers-fit"><div class="papers" id="papers" style="--c:${color}">
+      <article class="paper test-paper" id="tpaper"></article></div></div></div></div>
     <div class="readbar">${zoomGroup()}<span class="rb-prog" id="rbProg"></span>
       <button class="btn primary rb-next" id="rbNext"></button></div>`;
   mountReader(c, null, kind);
@@ -1568,6 +1723,7 @@ function viewSettings() {
         <button class="btn danger" id="sWipe">${ic('trash')} すべての学習データを削除</button>
       </div>
       <input type="file" id="sImportFile" accept=".json,application/json" hidden>
+      <p class="muted small" id="lastBackup">${UIPrefs.lastBackup ? `最終バックアップ: ${fmtDate(UIPrefs.lastBackup)}` : 'まだバックアップを書き出していません'}</p>
       <p class="muted small">学習データはこの端末のブラウザに保存されます。機種変更や別端末で使う場合はバックアップを使ってください。</p>
     </section>
   </div>`;
@@ -1604,13 +1760,16 @@ function viewSettings() {
   };
   $('#sDemo').onclick = addDemo;
   $('#sExport').onclick = async () => {
-    const data = { app: APP_NAME, version: 1, exportedAt: new Date().toISOString(), courses: await DB.all('courses'), sources: await DB.all('sources') };
+    const data = { app: APP_NAME, version: 1, exportedAt: new Date().toISOString(), courses: await DB.all('courses'), sources: await DB.all('sources'), events: userEvents() };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `manaloop-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    UIPrefs.lastBackup = Date.now(); UIPrefs.backupSnooze = 0; saveUI();
+    const lb = $('#lastBackup'); if (lb) lb.textContent = `最終バックアップ: ${fmtDate(UIPrefs.lastBackup)}`;
+    toast('バックアップを書き出しました');
   };
   $('#sImport').onclick = () => $('#sImportFile').click();
   $('#sImportFile').onchange = async e => {
@@ -1621,6 +1780,11 @@ function viewSettings() {
       if (!Array.isArray(data.courses)) throw new Error('形式が違います');
       for (const c of data.courses) { await DB.put('courses', c); App.courses.set(c.id, c); }
       for (const s of arr(data.sources)) await DB.put('sources', s);
+      if (arr(data.events).length) {   // 自分の予定は、同じidを重複させずに取り込む
+        const have = new Set(userEvents().map(x => x.id));
+        UIPrefs.events = [...userEvents(), ...data.events.filter(x => x && x.id && !have.has(x.id) && x.at && x.text)].slice(-300);
+        saveUI();
+      }
       toast(`${data.courses.length}件のコースを読み込みました`);
     } catch (err) { toast('読み込みに失敗しました: ' + err.message, 4000); }
     e.target.value = '';
@@ -1637,6 +1801,7 @@ function viewSettings() {
 
 /* ================= AI品質診断（実AIで生成の崩れ・網羅・重複を点検） ================= */
 const DIAG_SAMPLE = `心理統計の基礎。平均値・中央値・最頻値などの代表値、分散・標準偏差などの散布度、正規分布、標本と母集団、信頼区間、p値と有意水準、効果量について、初学者向けに学びたい。`;
+const DIAG_MOVEMENT = `不随意運動（振戦・舞踏運動・アテトーゼ・バリズム・ジストニア・チック・ミオクローヌス・ジスキネジア・アカシジア）について学びたい。定義と分類、責任病巣（大脳基底核の直接路・間接路など）、特徴的な症状の見分け方、代表的な疾患（パーキンソン病・ハンチントン病・ウィルソン病など）、薬剤性（抗精神病薬による遅発性ジスキネジア・アカシジアなど）と対応を、精神科・神経内科の初学者向けに。`;
 function viewDiag() {
   setBar({ title: 'AI品質診断', sub: '実際のAIで生成の崩れ・網羅・重複を点検', back: '/settings' });
   const st = { files: [], report: '' };
@@ -1645,6 +1810,7 @@ function viewDiag() {
     <section class="card">
       <h3><span class="step-n">1</span>診断に使う入力</h3>
       <p class="muted small">実際に使う資料（PDF・写真・Word）を入れると、本番と同じ条件で確認できます。診断用のコースは、保存しない限り学習データに追加されません。</p>
+      <div class="row-btns"><button class="btn sm" data-preset="stat">例：心理統計</button><button class="btn sm" data-preset="movement">例：不随意運動</button></div>
       <textarea id="dText">${esc(DIAG_SAMPLE)}</textarea>
       <div class="drop" id="dDrop" role="button" tabindex="0">${ic('upload')}<div><b>ファイルを追加</b><small>写真・PDF・Word(.docx)・テキスト</small></div></div>
       <input type="file" id="dFile" multiple accept="image/*,.pdf,.docx,.txt,.md,.csv" hidden>
@@ -1689,6 +1855,19 @@ function viewDiag() {
       add(`${key} の構成`, `${d.sections.length}セクション／チェックポイント計 ${pts.reduce((a, b) => a + b, 0)}／本文 平均${Math.round(d.sections.reduce((a, s) => a + s.body.length, 0) / d.sections.length)}字／重要語(太字) 平均 ${(bolds.reduce((a, b) => a + b, 0) / bolds.length).toFixed(1)}個`, lowTerms ? 'warn' : 'ok');
       if (lowTerms) add(`${key} の注意`, `重要語（太字）が3個未満のセクションが${lowTerms}つ`, 'warn');
     }
+    // 図表: 提案数・採用数・不採用の理由・svgの質
+    const rejRaw = [];
+    for (const [key, f] of [['Input①', k?.qa?.figA], ['Input②', k?.qa?.figB]]) {
+      if (!f) continue;
+      const kinds = {}; f.accepts.forEach(a => { kinds[a.type] = (kinds[a.type] || 0) + 1; });
+      const rate = f.proposed ? Math.round((f.accepted / f.proposed) * 100) : null;
+      add(`図表 ${key}`, `${f.sections}節中 ${f.proposed}節で提案 → 採用 ${f.accepted}（${Object.entries(kinds).map(([t, x]) => `${t}×${x}`).join('・') || 'なし'}）／不採用 ${f.rejected.length}${rate != null ? `／採用率 ${rate}%` : ''}／上限 ${f.cap}個`,
+        f.proposed === 0 ? 'warn' : (rate != null && rate < 60) ? 'warn' : 'ok');
+      f.rejected.forEach(r => { add(`図表 ${key} 不採用 第${r.sec}節`, `${r.type || '?'}: ${r.why}`, 'warn'); if (r.raw) rejRaw.push(`[${key} 第${r.sec}節 ${r.type || '?'}] ${r.why}\n${r.raw}`); });
+      f.accepts.filter(a => a.svg).forEach(a => add(`図表 ${key} svg 第${a.sec}節`, `長さ${a.svg.len}字／文字${a.svg.texts}・図形${a.svg.shapes}${a.svg.grew ? '／はみ出しで表示範囲を拡大' : ''}${a.svg.overlaps ? `／文字の重なり${a.svg.overlaps}` : ''}${a.svg.lenient ? '／構文を自動修復' : ''}`, a.svg.overlaps || a.svg.grew ? 'warn' : 'ok'));
+      f.warns.forEach(w => add(`図表 ${key} 注意`, w, 'warn'));
+    }
+    st.figRaw = rejRaw.join('\n\n');
     const qas = [['ミニテスト', k?.qa?.mini], ['本テスト', k?.qa?.main], ['総まとめ', c?.final?.qa], ['復習テスト', k?.qa?.rtest]];
     for (const [name, a] of qas) {
       if (!a) continue;
@@ -1704,7 +1883,12 @@ function viewDiag() {
     const sample = (k?.in1?.test || []).filter(q => q.type === 'cloze').slice(0, 6)
       .map(q => `・${q.q.replace(/\{\{(.+?)\}\}/g, (_, x) => `【${x}】`)}${q.hint ? `（ヒント: ${q.hint}）` : ''}`).join('\n');
     if (errMsg) add('エラー', errMsg, 'ng');
-    st.report = rows.map(r => `${r[2] === 'ok' ? '○' : r[2] === 'warn' ? '△' : '×'} ${r[0]}: ${r[1]}`).join('\n') + (sample ? `\n\n【穴埋めのサンプル（答えが一意か目視確認）】\n${sample}` : '');
+    const figs = ['Input①', 'Input②'].map((key, i) => ({ key, d: i ? k?.in2 : k?.in1 })).filter(x => x.d)
+      .map(x => `[${x.key}] ` + x.d.sections.map((s, j) => `${j + 1}:${s.figure ? s.figure.type : '-'}`).join(' ')).join('\n');
+    st.report = rows.map(r => `${r[2] === 'ok' ? '○' : r[2] === 'warn' ? '△' : '×'} ${r[0]}: ${r[1]}`).join('\n')
+      + (figs ? `\n\n【各節の図の種類（-は図なし）】\n${figs}` : '')
+      + (st.figRaw ? `\n\n【図表の不採用ケース（AIの生の出力）】\n${st.figRaw}` : '')
+      + (sample ? `\n\n【穴埋めのサンプル（答えが一意か目視確認）】\n${sample}` : '');
     return `<section class="card"><h3>${ic('check')} 診断結果</h3>
       <div class="diag-rows">${rows.map(([l, t, lv]) => `<div class="diag-row ${lv}"><span class="dl">${esc(l)}</span><span class="dt">${esc(t)}</span></div>`).join('')}</div>
       ${sample ? `<h4 class="diag-h">穴埋めのサンプル（答えが一意か確認してください）</h4><pre class="diag-pre">${esc(sample)}</pre>` : ''}
@@ -1714,6 +1898,8 @@ function viewDiag() {
   v.onclick = e => {
     const rm = e.target.closest('[data-rm]');
     if (rm) { st.files.splice(+rm.dataset.rm, 1); renderFiles(); }
+    const pre = e.target.closest('[data-preset]');
+    if (pre) { $('#dText').value = pre.dataset.preset === 'movement' ? DIAG_MOVEMENT : DIAG_SAMPLE; $('#dInt').value = pre.dataset.preset === 'movement' ? 'standard' : 'light'; }
   };
   $('#dRun').onclick = async () => {
     if (!hasKey()) return toast('APIキーが未設定です');
