@@ -1,4 +1,4 @@
-﻿# Publish ManaLoop to GitHub Pages (first publish and later updates).
+# Publish ManaLoop to GitHub Pages (first publish and later updates).
 # (ASCII only on purpose: Windows PowerShell 5.1 mis-reads UTF-8 without BOM.)
 #
 #   Usage : open PowerShell in this folder, then   .\publish.ps1
@@ -13,7 +13,7 @@ param(
   [switch]$Private   # only if your plan supports Pages on private repos
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'   # native commands (git/gh) write warnings to stderr; check $LASTEXITCODE instead
 Set-Location $PSScriptRoot
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git not found' }
@@ -33,9 +33,11 @@ if ($LASTEXITCODE -ne 0) {
   $vis = if ($Private) { '--private' } else { '--public' }
   Write-Host "Creating repository $full ($vis)"
   gh repo create $full $vis --source . --remote origin --push
+  if ($LASTEXITCODE -ne 0) { throw 'gh repo create failed' }
 } else {
   if (-not (git remote | Select-String -SimpleMatch 'origin')) { git remote add origin "https://github.com/$full.git" }
   git push -u origin main
+  if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
 }
 
 # Pages source = GitHub Actions (create, or update if it already exists)
@@ -46,3 +48,4 @@ Write-Host ''
 Write-Host 'Deploy started. It is usually live in 1-2 minutes at:' -ForegroundColor Green
 Write-Host "  https://$user.github.io/$Repo/"
 Write-Host "Progress: gh run watch   or   https://github.com/$full/actions"
+
