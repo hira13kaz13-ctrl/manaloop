@@ -674,3 +674,22 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .ov-card.compact .ov-msg { min-height: 0; margin: 1px 0 0; font-size: 11.5px; font-weight: 700; color: var(--muted); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-card.compact .ov-time { font-size: 15px; margin: 0; flex: none; min-width: 3em; text-align: right; }
 .ov-card.compact .btn { flex: none; }
+/* ---------- iPhoneなど狭い画面: A4と同じ縦横比で縮めた「小さな紙」の2段組み（400×566px・1段13文字前後） ---------- */
+.pg-phone .paper.sheet { height: 566px; padding: 20px 20px 0; line-height: 1.7; }
+.pg-phone .paper.sheet .sheet-body { height: 520px; }
+.pg-phone .cols { gap: 12px; }
+.pg-phone .paper.sheet.tall { height: auto; min-height: 566px; padding-bottom: 36px; }
+.pg-phone .paper.sheet.tall .sheet-body { height: auto; }
+.pg-phone .sheet-foot { left: 20px; right: 20px; bottom: 8px; font-size: 9px; padding-top: 3px; }
+.pg-phone .paper.sheet h1 { font-size: 1.45em; }
+.pg-phone .paper.sheet .paper-head.inbook h1 { font-size: 1.2em; }
+.pg-phone .paper.sheet .psec h2 { font-size: 1.05em; }
+.pg-phone .paper.sheet .pt { flex-direction: column; align-items: flex-start; gap: .25em; }
+.pg-phone .paper.sheet .pt-btns button { width: 2.1em; height: 2.1em; }
+.pg-phone .paper.sheet .md table { font-size: .84em; }
+.pg-phone .paper.sheet .md td, .pg-phone .paper.sheet .md th { padding: .2em .25em; }
+@media print {
+  .papers.pg-phone { width: 400px !important; zoom: 1.85; }
+  .pg-phone .paper.sheet { height: 566px !important; padding: 20px 20px 0 !important; }
+  .pg-phone .paper.sheet.tall { height: auto !important; }
+}

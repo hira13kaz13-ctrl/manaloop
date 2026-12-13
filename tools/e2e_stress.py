@@ -1,3 +1,4 @@
+import sys
 """Stress the 2-column A4 pagination: many sections, a very tall table, a long list, every figure type.
 Checks: no clipped column, no orphan heading at a column bottom, no figure/checkpoint box cut by a column edge,
 long table/list split across columns (not one huge 'tall' page), and the all-materials book (10+ sheets).
@@ -65,7 +66,7 @@ MEASURE = """
 
 with sync_playwright() as p:
     b = p.chromium.launch(channel='msedge', headless=True)
-    pg = b.new_context(viewport={'width': 1000, 'height': 1000}).new_page()
+    pg = b.new_context(viewport={'width': int(sys.argv[1]) if len(sys.argv) > 1 else 1000, 'height': 1000}).new_page()
     pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
     pg.on('console', lambda m: errors.append('console.error: ' + m.text) if m.type == 'error' else None)
     pg.goto('http://localhost:8080/index.html')

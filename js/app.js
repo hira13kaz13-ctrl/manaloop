@@ -782,6 +782,11 @@ function courCard(c, k, i) {
 
 /* ================= 学習テキスト（A4リーダー） ================= */
 const PAGE_W = 794, PAGE_H = 1123;   // A4 (96dpi)
+/** ページの大きさ。a4＝紙の実寸（iPad・PC）。phone＝A4と同じ縦横比で縮めた「小さな紙」（iPhoneなど狭い画面）。
+    どちらも2段組みで、1行の文字数は固定（phoneは1段あたり13文字前後）。画面には拡縮して見せるだけで組み直さない。 */
+const PAGES = { a4: { kind: 'a4', w: PAGE_W, h: PAGE_H }, phone: { kind: 'phone', w: 400, h: 566 } };
+let PAGE = PAGES.a4;
+if (UIPrefs.readerV !== 2) { UIPrefs.readerV = 2; UIPrefs.readerMode = 'auto'; UIPrefs.zoom = {}; saveUI(); }   // 表示方式を変えたので、以前の表示設定は一度だけ初期化する
 
 function ptRow(p, pr, k = 0) {
   const st = pr.points[p.id] || 0;
@@ -818,8 +823,8 @@ function docBlocks(d, di, key, k, cour, extraHead = '', opt = {}) {
     タイトル（span）はページ上部に全幅で置き、本文は左段→右段→次のページの順に流す */
 function paginate(blocks, labels, color) {
   const host = document.createElement('div');
-  host.className = 'papers paginate-host';
-  host.style.cssText = `position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;width:${PAGE_W}px;--pw:${PAGE_W}px;--c:${color}`;
+  host.className = `papers paginate-host pg-${PAGE.kind}`;
+  host.style.cssText = `position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;width:${PAGE.w}px;--pw:${PAGE.w}px;--c:${color}`;
   document.body.appendChild(host);
   const sheets = [];
   let sheet = null, ci = 0;
@@ -1158,9 +1163,9 @@ function mountDocs(c, cfg) {
 
   mountReader(c, cfg.pr || null, kind, {
     capture, restore, onScroll,
-    render(a4) {
+    render(kd) {
       const papers = $('#papers');
-      if (a4) {
+      if (kd !== 'flow') {
         const { sheets: sh, host } = paginate(blocks, labels, cfg.color);
         papers.replaceChildren(...sh);
         host.remove();
@@ -1186,9 +1191,15 @@ function mountDocs(c, cfg) {
 
 function mountReader(c, pr, kind, opts = {}) {
   const reader = $('#reader'), papers = $('#papers');
-  const isA4 = () => UIPrefs.readerMode === 'a4' || (UIPrefs.readerMode === 'auto' && reader.clientWidth >= 700);
-  const modeKey = () => (isA4() ? 'a4' : 'flow');
-  const fit = () => (isA4() ? Math.min(1.3, (reader.clientWidth - 20) / PAGE_W) : 1);
+  const paged = !!opts.render;   // 学習テキストはページ（2段組み）に組む。答案用紙などは1枚の紙として扱う
+  /** 表示の種類: a4（紙の実寸）／phone（縮めた紙。狭い画面）／flow（画面幅・1段） */
+  const modeKey = () => {
+    const m = UIPrefs.readerMode;
+    if (m === 'flow') return 'flow';
+    if (m === 'a4') return 'a4';
+    return reader.clientWidth >= 700 ? 'a4' : (paged ? 'phone' : 'flow');
+  };
+  const fit = () => { const k = modeKey(); return k === 'flow' ? 1 : Math.min(1.3, (reader.clientWidth - 20) / PAGES[k].w); };
   let scale = 1, layoutAt = 0, rendered = null;
   const fitBox = papers.parentElement;
   /** A4(transform)のとき、スクロール領域の大きさを拡大後の寸法に合わせる */
@@ -1208,25 +1219,28 @@ function mountReader(c, pr, kind, opts = {}) {
   function layout(s, fx = 0, fy = 0) {
     layoutAt = Date.now();
     s = clamp(s, 0.3, 3);
-    const a4 = isA4();
-    const changed = rendered !== a4;
+    const kd = modeKey();
+    const changed = rendered !== kd;
     const pos = changed && rendered !== null ? opts.capture?.() : null;
     const cx = (reader.scrollLeft + fx) / scale, cy = (reader.scrollTop + fy) / scale;
     scale = s;
-    papers.classList.toggle('flow', !a4);
+    if (PAGES[kd]) PAGE = PAGES[kd];
+    papers.classList.toggle('flow', kd === 'flow');
+    papers.classList.toggle('pg-phone', kd === 'phone');
+    papers.classList.toggle('pg-a4', kd === 'a4');
     // 「基準の幅で組んだものを拡大縮小して見せる」。A4は紙の実寸(794px)、画面幅表示は画面の幅。
     // CSS zoomやピンチのたびの再組版だと拡大率ごとに文字の折り返しが変わる（特にiOS/WebKit）ため、
     // transformで見た目だけを拡縮し、1行の文字数・段組み・改ページをどの倍率でも同じにする。
-    baseW = a4 ? PAGE_W : Math.max(240, reader.clientWidth - 16);
+    baseW = PAGES[kd] ? PAGES[kd].w : Math.max(240, reader.clientWidth - 16);
     papers.style.setProperty('--pw', baseW + 'px');
     papers.style.zoom = '';
     papers.style.transform = `scale(${s})`;
-    if (changed) { opts.render?.(a4); rendered = a4; }
+    if (changed) { opts.render?.(kd); rendered = kd; }
     sizeFit();
     if (changed && pos) { reader.scrollLeft = 0; opts.restore?.(pos); }
     else if (!changed) { reader.scrollLeft = cx * s - fx; reader.scrollTop = cy * s - fy; }
     $('#zLbl').textContent = Math.round(s * 100) + '%';
-    $('#zMode').innerHTML = a4 ? `${ic('file')}<span>A4</span>` : `${ic('phone')}<span>全幅</span>`;
+    $('#zMode').innerHTML = kd === 'flow' ? `${ic('phone')}<span>全幅</span>` : `${ic('file')}<span>${kd === 'phone' ? '2段' : 'A4'}</span>`;
   }
   const saveZoom = debounce(() => { UIPrefs.zoom[modeKey()] = scale; saveUI(); }, 300);
   const zoomBy = (f, fx = reader.clientWidth / 2, fy = reader.clientHeight / 2) => { layout(scale * f, fx, fy); saveZoom(); };
@@ -1242,7 +1256,7 @@ function mountReader(c, pr, kind, opts = {}) {
   $('#zOut').onclick = () => zoomBy(1 / 1.15);
   $('#zLbl').onclick = () => { layout(fit(), 0, 0); saveZoom(); };
   $('#zMode').onclick = () => {
-    UIPrefs.readerMode = isA4() ? 'flow' : 'a4';
+    UIPrefs.readerMode = modeKey() === 'flow' ? 'auto' : 'flow';
     saveUI();
     scale = 1;
     layout(UIPrefs.zoom[modeKey()] || fit());
@@ -1291,7 +1305,7 @@ function mountReader(c, pr, kind, opts = {}) {
     opts.onScroll?.();
   }, { passive: true });
 
-  const onResize = debounce(() => layout(scale), 150);
+  const onResize = debounce(() => { const k = modeKey(); layout(k !== rendered ? (UIPrefs.zoom[k] || fit()) : scale); }, 150);
   window.addEventListener('resize', onResize);
   App.cleanups.push(() => window.removeEventListener('resize', onResize));
 }
@@ -1732,7 +1746,7 @@ function viewSettings() {
     <section class="card">
       <h3>${ic('book')} 表示</h3>
       <label class="fld">学習テキストの表示形式
-        <select id="sMode"><option value="auto">自動（iPad・PCはA4、スマホは画面幅）</option><option value="a4">常にA4</option><option value="flow">常に画面幅</option></select></label>
+        <select id="sMode"><option value="auto">自動（2段組みの紙面。iPad・PCはA4、iPhoneは縮めた紙面）</option><option value="a4">常にA4（実寸）</option><option value="flow">常に画面幅（1段）</option></select></label>
     </section>
     <section class="card">
       <h3>${ic('clock')} 復習の間隔</h3>

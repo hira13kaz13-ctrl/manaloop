@@ -74,7 +74,7 @@ with sync_playwright() as p:
     ok2 = all(abs(r['fitW'] - r['bw'] * r['scale']) < 2 and (r['scrollW'] >= r['fitW'] - 1) for r in results)
     print('LAYOUT IDENTICAL AT EVERY ZOOM:', ok)
     print('SCROLL AREA FOLLOWS ZOOM:', ok2)
-    pg.screenshot(path=os.path.join(OUT, '70_zoom_fit.png'))
+    pg.screenshot(path=os.path.join(OUT, f'70_zoom_fit_{VW}.png'))
     b.close()
 print('ERRORS:', json.dumps(errors, ensure_ascii=False))
 
