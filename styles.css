@@ -640,9 +640,13 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .cal-sel .btn.sm .ic { width: 14px; height: 14px; }
 .ev-item { display: flex; align-items: center; gap: 8px; background: #f1f5f9; border-radius: 10px; padding: 6px 6px 6px 10px; font-weight: 700; }
 .ev-item i { width: 9px; height: 9px; border-radius: 2px; background: #64748b; flex: 0 0 auto; }
-.ev-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ev-item span, .ev-item .ev-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ev-item .ev-text { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; }
 .score-card { margin-top: 12px; }
 .score-card .fg-svg { max-height: 220px; margin-top: 8px; }
+.score-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.score-chips .chip { border: 2px solid #e0e7ff; background: #fff; color: #4b5070; font: inherit; font-size: 12.5px; font-weight: 800; border-radius: 99px; padding: 3px 12px; min-height: 30px; cursor: pointer; }
+.score-chips .chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 .score-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 800; color: #4b5070; margin-top: 4px; }
 .score-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
 /* 印刷・PDF保存（A4表示の用紙をそのまま1ページ=1枚で出力） */
@@ -705,3 +709,14 @@ body.offline #topbar::after { content: "オフライン"; position: absolute; ri
 .fg-mg > div { min-height: 3em; }
 .pg-phone .checks-title { flex-wrap: wrap; row-gap: 0; }
 .pg-phone .checks-title small { margin-left: 0; flex-basis: 100%; }
+/* ---------- テスト（答案・解説）の印刷・PDF保存: A4に余白つきで流し込む。操作ボタン類は出さない ---------- */
+@page testpg { size: A4; margin: 11mm 9mm; }
+.test-paper { page: testpg; }
+@media print {
+  .papers.tp { width: auto !important; transform: none !important; }
+  .test-paper { box-shadow: none !important; border-radius: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 3mm 3mm 0 !important; font-size: 15px; line-height: 1.8; }
+  .test-paper .submit-box, .test-paper .res-actions, .test-paper .only-wrong, .test-paper .next-review .adj, .test-paper [data-override], .test-paper .rv-due { display: none !important; }
+  .test-paper .paper-head { break-after: avoid; }
+  .test-paper .fb, .test-paper .choice, .test-paper .res-sum { break-inside: avoid; }
+  .test-paper .blank { border-bottom: 1.5px solid #6b7280; background: #fff !important; }
+}

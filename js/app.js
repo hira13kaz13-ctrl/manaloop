@@ -90,7 +90,8 @@ function foldBtn(key) {
   return `<button class="fold-btn" data-fold="${esc(key)}" aria-label="${folded ? '開く' : '折りたたむ'}">${ic(folded ? 'down' : 'up')}</button>`;
 }
 function bindFolds(root) {
-  root.addEventListener('click', e => {
+  if (root._foldH) root.removeEventListener('click', root._foldH);   // 画面を行き来しても、リスナーが重ならないように（重なると折りたたみが打ち消し合う）
+  root.addEventListener('click', root._foldH = e => {
     const b = e.target.closest('[data-fold]');
     if (!b) return;
     e.stopPropagation();
@@ -341,6 +342,8 @@ function viewHome() {
     if (e.target.closest('[data-bk-later]')) { UIPrefs.backupSnooze = Date.now() + 7 * 864e5; saveUI(); e.target.closest('.backup-box').remove(); return; }
     const evAdd = e.target.closest('[data-evadd]'), evDel = e.target.closest('[data-evdel]');
     if (evAdd) { addUserEvent(+evAdd.dataset.evadd).then(ok => { if (ok) $('#calBox').innerHTML = calendarHTML(); }); return; }
+    const evEdit = e.target.closest('[data-evedit]');
+    if (evEdit) { const ev = userEvents().find(x => x.id === evEdit.dataset.evedit); if (ev) addUserEvent(ev.at, ev).then(ok => { if (ok) $('#calBox').innerHTML = calendarHTML(); }); return; }
     if (evDel) { UIPrefs.events = userEvents().filter(x => x.id !== evDel.dataset.evdel); saveUI(); $('#calBox').innerHTML = calendarHTML(); return; }
     const nav = e.target.closest('[data-calnav]');
     const day = e.target.closest('[data-cal]');
@@ -400,7 +403,7 @@ function calendarHTML() {
         <span class="due-num">${r.i + 1}</span><span class="due-txt"><b>${esc(r.k.title)}</b><small>${esc(r.c.title)}</small></span>
         <span class="due-when">${dueLabel(r.due)}</span>${ic('chevR')}</button>`).join('')
     : (evByDay.get(cal.sel) ? '' : `<p class="muted small cal-empty">${act.get(cal.sel) ? `この日は ${act.get(cal.sel)}件 学習しました ✓` : 'この日の予定はありません'}</p>`);
-  const evPanel = (evByDay.get(cal.sel) || []).map(e => `<div class="ev-item"><i></i><span>${esc(e.text)}</span><button class="icon-btn sm" data-evdel="${esc(e.id)}" aria-label="予定を削除">${ic('x')}</button></div>`).join('');
+  const evPanel = (evByDay.get(cal.sel) || []).map(e => `<div class="ev-item"><i></i><button class="ev-text" data-evedit="${esc(e.id)}" aria-label="予定を編集">${esc(e.text)}</button><button class="icon-btn sm" data-evedit="${esc(e.id)}" aria-label="予定を編集">${ic('edit')}</button><button class="icon-btn sm" data-evdel="${esc(e.id)}" aria-label="予定を削除">${ic('x')}</button></div>`).join('');
   return `<div class="cal-nav">
       <button class="icon-btn sm" data-calnav="-1" aria-label="前の月">${ic('chevL')}</button>
       <b>${cal.y}年${cal.m + 1}月</b>
@@ -414,20 +417,26 @@ function calendarHTML() {
 /* ---------- 自分の予定（復習カレンダーに手動で追加するメモ） ---------- */
 const userEvents = () => arr(UIPrefs.events).filter(e => e && e.at && e.text);
 const ymd = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-async function addUserEvent(day) {
+/** 予定の追加（ev を渡すと編集：内容・日付の変更、削除） */
+async function addUserEvent(day, ev = null) {
   const ok = await modal({
-    title: '予定を追加',
-    body: `<label class="fld">予定の内容<input id="evText" type="text" maxlength="40" placeholder="例：統計の模試／レポート提出" autocomplete="off"></label>
-      <label class="fld">日付<input id="evDate" type="date" value="${ymd(day)}"></label>`,
-    buttons: [{ label: 'キャンセル', value: false }, { label: '追加', value: true, cls: 'primary' }],
+    title: ev ? '予定を編集' : '予定を追加',
+    body: `<label class="fld">予定の内容<input id="evText" type="text" maxlength="40" placeholder="例：統計の模試／レポート提出" autocomplete="off" value="${ev ? esc(ev.text) : ''}"></label>
+      <label class="fld">日付<input id="evDate" type="date" value="${ymd(ev ? ev.at : day)}"></label>`,
+    buttons: [{ label: 'キャンセル', value: false }, ...(ev ? [{ label: '削除', value: 'del', cls: 'danger' }] : []), { label: ev ? '保存' : '追加', value: true, cls: 'primary' }],
   });
   if (!ok) return false;
+  if (ok === 'del') {
+    UIPrefs.events = userEvents().filter(x => x.id !== ev.id);
+    saveUI();
+    return true;
+  }
   const text = ($('#evText').value || '').trim().slice(0, 40);
   const m = String($('#evDate').value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!text || !m) { toast('内容と日付を入れてください'); return false; }
   const at = startOfDay(new Date(+m[1], +m[2] - 1, +m[3]));
-  const list = userEvents().filter(e => e.at > Date.now() - 400 * 864e5);   // 古い予定は1年ほどで整理
-  list.push({ id: uid(), at, text });
+  const list = userEvents().filter(e => e.at > Date.now() - 400 * 864e5 && !(ev && e.id === ev.id));   // 古い予定は1年ほどで整理
+  list.push({ id: ev ? ev.id : uid(), at, text });
   UIPrefs.events = list.slice(-300);
   saveUI();
   if (App.cal) { const d = new Date(at); App.cal.y = d.getFullYear(); App.cal.m = d.getMonth(); App.cal.sel = at; }
@@ -689,8 +698,14 @@ function viewCourse(c) {
         <div class="cour-go">${done ? (fr.length ? 'もう一度' : '挑戦する') : ic('lock')}</div>
       </button>
     </div>
-  </div>`;
+    </div>`;
   bindFolds(v);
+  v.onclick = e => {   // 正答率グラフの絞り込み（すべて／クール別／総まとめ・解き直し）
+    const b = e.target.closest('[data-scsel]');
+    if (!b) return;
+    (App.scoreSel ||= {})[c.id] = /^\d+$/.test(b.dataset.scsel) ? +b.dataset.scsel : b.dataset.scsel;
+    b.closest('.score-card').outerHTML = scoreChartHTML(c);
+  };
 }
 /* ---------- 正答率の推移 ---------- */
 const SCORE_KIND = { mini: ['ミニ', '#0ea5e9'], main: ['本テスト', '#4f46e5'], rtest: ['復習', '#f59e0b'], final: ['総まとめ', '#e11d48'], drill: ['解き直し', '#10b981'] };
@@ -709,8 +724,15 @@ function scoreSeries(c) {
   return [...m.values()].sort((a, b) => a.at - b.at);
 }
 function scoreChartHTML(c) {
-  const all = scoreSeries(c);
-  if (all.length < 2) return '';
+  const series = scoreSeries(c);
+  if (series.length < 2) return '';
+  const kOf = e => (e.k == null ? 'g' : e.k);   // 'g' = クールをまたぐ記録（総まとめ・解き直し）
+  const have = new Set(series.map(kOf));
+  let sel = (App.scoreSel ||= {})[c.id] ?? 'all';
+  if (sel !== 'all' && !have.has(sel)) sel = 'all';
+  const all = sel === 'all' ? series : series.filter(e => kOf(e) === sel);
+  const chips = have.size < 2 ? '' : `<div class="score-chips">${[['all', 'すべて'], ...c.cours.map((_, i) => [i, `第${i + 1}`]).filter(([i]) => have.has(i)), ...(have.has('g') ? [['g', '総まとめ・解き直し']] : [])]
+    .map(([key, label]) => `<button class="chip ${key === sel ? 'on' : ''}" data-scsel="${key}" data-sc="${c.id}">${label}</button>`).join('')}</div>`;
   const pts = all.slice(-20);
   const W = 320, H = 170, L = 34, R = 20, Tp = 12, B = 28;
   const X = i => L + (pts.length === 1 ? 0 : (i * (W - L - R)) / (pts.length - 1));
@@ -727,7 +749,7 @@ function scoreChartHTML(c) {
   const key = 'score-' + c.id;
   return `<section class="card score-card foldable ${UIPrefs.folds[key] ? 'folded' : ''}">
     <div class="cal-title">${ic('award')}<b>正答率の推移</b><span class="muted small">直近${pts.length}回 · 平均 ${avg}% · 最新 ${last}%（${last >= first ? '+' : ''}${last - first}pt）</span>${foldBtn(key)}</div>
-    <div class="fold-body"><svg class="fg-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="正答率の推移">${g}</svg>
+    <div class="fold-body">${chips}<svg class="fg-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="正答率の推移">${g}</svg>
       <div class="score-legend">${kinds.map(k => `<span><i style="background:${SCORE_KIND[k][1]}"></i>${SCORE_KIND[k][0]}</span>`).join('')}<span class="muted">点線＝80%</span></div></div>
   </section>`;
 }
@@ -1561,7 +1583,8 @@ async function viewTest(c, k, kind) {
       route();
     },
   }] : [];
-  setBar({ title: cour ? `第${k + 1}クール ${cour.title}` : c.title, sub: kindLabel, back: base, actions });
+  const printAct = { icon: 'download', label: '印刷・PDF保存（答案／解説）', onClick: () => { toast('印刷画面で「PDFに保存」を選ぶとPDFにできます', 2500); setTimeout(() => window.print(), 400); } };
+  setBar({ title: cour ? `第${k + 1}クール ${cour.title}` : c.title, sub: kindLabel, back: base, actions: [...actions, printAct] });
 
   let sess = holder.session, pool;
   if (kind === 'drill') {
@@ -1597,7 +1620,7 @@ async function viewTest(c, k, kind) {
 
   const v = $('#view');
   v.className = 'v-reader';
-  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers-fit"><div class="papers" id="papers" style="--c:${color}">
+  v.innerHTML = `<div class="reader" id="reader"><div class="papers-outer"><div class="papers-fit"><div class="papers tp" id="papers" style="--c:${color}">
       <article class="paper test-paper" id="tpaper"></article></div></div></div></div>
     <div class="readbar">${zoomGroup()}<span class="rb-prog" id="rbProg"></span>
       <button class="btn primary rb-next" id="rbNext"></button></div>`;
