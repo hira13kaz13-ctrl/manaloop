@@ -3,7 +3,7 @@
 const PROVIDERS = {
   gemini: {
     label: 'Google Gemini',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash-lite',   // 提供終了(404)の場合は自動で使えるモデルを探して切り替える
     keyUrl: 'https://aistudio.google.com/apikey',
     note: '無料枠あり。PDF・写真をそのまま読めます（おすすめ）',
     maxOut: 65536,
@@ -58,8 +58,23 @@ async function postJSON(url, headers, body, signal) {
       continue;
     }
     const msg = data?.error?.message || data?.message || res.statusText;
-    throw new Error(`APIエラー (${res.status}): ${msg}`);
+    const err = new Error(`APIエラー (${res.status}): ${msg}`);
+    err.status = res.status;
+    throw err;
   }
+}
+
+/** Geminiのモデルは入れ替わりが早い（古いモデルは新規ユーザーに提供終了になる）。
+ *  利用可能な flash 系の安定版を一覧から探し、新しい順（同世代は通常版→lite）に返す。 */
+async function geminiCandidates(key, exclude, signal) {
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, signal });
+  const j = await res.json().catch(() => ({}));
+  const ver = n => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  return arr(j.models)
+    .filter(m => arr(m.supportedGenerationMethods).includes('generateContent'))
+    .map(m => String(m.name || '').replace(/^models\//, ''))
+    .filter(n => /^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n) && !exclude.includes(n))
+    .sort((a, b) => (ver(b) - ver(a)) || ((a.includes('lite') ? 1 : 0) - (b.includes('lite') ? 1 : 0)));
 }
 
 /* ---------- 壊れたJSONの修復 ----------
@@ -145,16 +160,31 @@ const AI = {
 
     if (p === 'gemini') {
       const parts = [...files.map(f => ({ inline_data: { mime_type: f.mime, data: f.data } })), { text: full }];
-      const data = await postJSON(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        { 'x-goog-api-key': key },
-        {
-          system_instruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts }],
-          generationConfig: { temperature: 0.4, responseMimeType: 'application/json', maxOutputTokens: limit },
-        },
-        signal,
-      );
+      const body = {
+        system_instruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { temperature: 0.4, responseMimeType: 'application/json', maxOutputTokens: limit },
+      };
+      const call = m => postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { 'x-goog-api-key': key }, body, signal);
+      let data;
+      try { data = await call(model); }
+      catch (e) {
+        // モデルが提供終了／存在しない(404)なら、使えるモデルを探して自動で切り替える
+        if (e.status !== 404) throw e;
+        GEN.say('このモデルは使えないため、利用できるモデルを探しています…');
+        let cands = [];
+        try { cands = await geminiCandidates(key, [model], signal); } catch {}
+        let found = null;
+        for (const m of cands) {
+          try { data = await call(m); found = m; break; }
+          catch (e2) { if (![400, 403, 404, 429].includes(e2.status)) throw e2; }   // このモデルは使えない → 次へ
+        }
+        if (!found) throw e;
+        Settings.models.gemini = found;
+        saveSettings();
+        GEN.log('model-switch', { from: model, to: found });
+        GEN.say(`モデルを ${found} に切り替えました`);
+      }
       const cand = data.candidates?.[0];
       const out = cand?.content?.parts?.map(x => x.text || '').join('') || '';
       if (!out) throw new Error('AIから応答がありませんでした（' + (cand?.finishReason || data.promptFeedback?.blockReason || '理由不明') + '）');

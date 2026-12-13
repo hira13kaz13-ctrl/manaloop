@@ -325,7 +325,9 @@ textarea { min-height: 110px; resize: vertical; line-height: 1.7; }
 .prov small { color: var(--muted); font-size: 12.5px; }
 .prov.sel { border-color: var(--brand); background: #eef2ff; box-shadow: 0 0 0 3px rgba(79, 70, 229, .15); }
 .prov.sel b { color: var(--brand); }
-.test-res { font-size: 13px; font-weight: 800; flex: 2; word-break: break-all; }
+.test-res { font-size: 13px; font-weight: 800; flex: 1 1 100%; line-height: 1.6; word-break: break-word; overflow-wrap: anywhere; }
+.test-res:empty { display: none; }
+.row-btns:has(.test-res) .btn { flex: 0 0 auto; }
 .test-res.ok { color: var(--ok); }
 .test-res.ng { color: var(--ng); }
 
