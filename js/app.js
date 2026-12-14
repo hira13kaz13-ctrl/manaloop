@@ -458,9 +458,9 @@ function courseCard(c) {
   const st = courseStats(c);
   const na = nextAction(c);
   const dueN = c.cours.filter(k => k.review?.due && k.review.due < startOfDay(Date.now()) + DAY).length;
-  const c1 = c.cours[0]?.color || '#4f46e5', c2 = c.cours[c.cours.length - 1]?.color || '#db2777';
+  const c1 = c.cours[0]?.color || '#4f46e5';
   return `<button class="ccard" data-go="/c/${c.id}">
-    <div class="ccard-top" style="background:linear-gradient(135deg,${c1},${c2})">
+    <div class="ccard-top" style="background:${c1}">
       <div class="ccard-badges"><span class="badge">${esc(INTENSITY[c.intensity]?.label || '')}</span><span class="badge">${c.cours.length}クール</span>${dueN ? `<span class="badge hot">復習 ${dueN}</span>` : ''}</div>
       <div class="ccard-title">${esc(c.title)}</div>
     </div>
@@ -561,7 +561,7 @@ function viewNew() {
     <section class="card">
       <h3><span class="step-n">2</span>学習強度</h3>
       <div class="int-grid">${Object.entries(INTENSITY).map(([id, I]) => `
-        <button class="int ${id === st.intensity ? 'sel' : ''}" data-int="${id}" style="background:${I.grad}">
+        <button class="int ${id === st.intensity ? 'sel' : ''}" data-int="${id}" style="background:${I.col}">
           <b>${I.label}</b><small>${I.desc}</small><span class="meta">${I.cours}クール · 総まとめ${I.final}問</span>
         </button>`).join('')}</div>
     </section>

@@ -2,12 +2,12 @@
 
 /* mini/main/final は「最低ライン」の目安問題数。実際は全チェックポイントを網羅するため、これ以上になることが多い */
 const INTENSITY = {
-  light:    { label: 'ライト',       desc: '要点だけサクッと',         cours: '2〜3', sections: '3〜4', points: '3〜4', mini: 8,  main: 10, final: 15, depth: '簡潔に、要点に絞って',                       grad: 'linear-gradient(135deg,#10b981,#0ea5e9)' },
-  standard: { label: 'スタンダード', desc: '理解と定着のバランス型',   cours: '3〜5', sections: '4〜6', points: '3〜5', mini: 12, main: 16, final: 25, depth: '標準的な詳しさで、具体例を交えて',           grad: 'linear-gradient(135deg,#6366f1,#a855f7)' },
-  hard:     { label: 'しっかり',     desc: '背景・理由まで深く理解',   cours: '4〜6', sections: '5〜7', points: '3〜5', mini: 16, main: 22, final: 35, depth: '詳細に、背景・理由・例外・具体例まで',       grad: 'linear-gradient(135deg,#f59e0b,#ef4444)' },
-  exam:     { label: '試験対策',     desc: '頻出論点とひっかけを網羅', cours: '4〜7', sections: '5〜8', points: '4〜6', mini: 20, main: 28, final: 45, depth: '出題されやすい論点・比較表・ひっかけ・数値を重視して', grad: 'linear-gradient(135deg,#e11d48,#7c3aed)' },
+  light:    { label: 'ライト',       desc: '要点だけサクッと',         cours: '2〜3', sections: '3〜4', points: '3〜4', mini: 8,  main: 10, final: 15, depth: '簡潔に、要点に絞って',                       col: '#047857' },
+  standard: { label: 'スタンダード', desc: '理解と定着のバランス型',   cours: '3〜5', sections: '4〜6', points: '3〜5', mini: 12, main: 16, final: 25, depth: '標準的な詳しさで、具体例を交えて',           col: '#4f46e5' },
+  hard:     { label: 'しっかり',     desc: '背景・理由まで深く理解',   cours: '4〜6', sections: '5〜7', points: '3〜5', mini: 16, main: 22, final: 35, depth: '詳細に、背景・理由・例外・具体例まで',       col: '#b45309' },
+  exam:     { label: '試験対策',     desc: '頻出論点とひっかけを網羅', cours: '4〜7', sections: '5〜8', points: '4〜6', mini: 20, main: 28, final: 45, depth: '出題されやすい論点・比較表・ひっかけ・数値を重視して', col: '#be123c' },
 };
-const COLORS = ['#4f46e5', '#0284c7', '#059669', '#d97706', '#e11d48', '#7c3aed', '#0d9488', '#db2777'];
+const COLORS = ['#4f46e5', '#0369a1', '#047857', '#b45309', '#be123c', '#6d28d9', '#0f766e', '#be185d'];
 
 const SYS = `あなたは優秀な教材作成者・家庭教師です。学習者が提供した資料と目標に基づき、正確で分かりやすい日本語の学習教材と確認問題を作ります。
 - 資料がある場合は資料の内容を最優先し、資料にない事実を作らないこと（補足する場合は一般的に確立した知識のみ）。
