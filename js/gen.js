@@ -239,10 +239,12 @@ function makeBatches(sections, maxPts = BATCH_POINTS) {
 const materialOf = batch => batch.map(s =>
   `### ${s.label}\n${s.body ? s.body + '\n' : ''}チェックポイント:\n${s.points.map(p => `${p.id}: ${p.text}`).join('\n')}`).join('\n\n');
 
-function testPrompt({ head, batch, count, idRule, extra, requireTerms, ref }) {
+function testPrompt({ head, batch, count, idRule, extra, requireTerms, ref, clozeMax = null }) {
   const pts = batch.flatMap(s => s.points);
   const req = pts.filter(p => p.required !== false);
-  const terms = requireTerms ? [...new Set(batch.flatMap(s => s.terms))] : [];
+  const allT = [...new Set(batch.flatMap(s => s.terms))];
+  const terms = requireTerms && clozeMax == null ? allT : [];
+  const clozeRule = clozeMax == null ? '' : `- 【形式の配分】穴埋め（cloze）は最小限にする。この範囲での穴埋めは最大 ${clozeMax} 問まで（0問でもよい）。穴埋めにしてよいのは、この資料に固有の「重要な用語名」（専門用語・診断名・基準名・人名・重要な数値など、名称そのものを覚える価値が高いもの）だけ。意識・歩行・脳・症状・患者・データのような一般的で普遍的な語は絶対に空欄にしない。\n  穴埋め以外は、4択（single）を中心に、○×（tf）を多めに、必要に応じて複数選択（multi）で出題する（目安: 4択5割・○×3〜4割・複数選択1割・穴埋めは最小限）。\n${clozeMax > 0 && allT.length ? `  穴埋めにしてよい重要語の候補（この中から特に重要なものだけ。使わなくてよい）: ${allT.map(t => `「${t}」`).join('')}\n` : ''}`;
   return `## ${head}
 
 ## 出題の元になる学習内容
@@ -252,7 +254,7 @@ ${ref ? `\n## 参考（このポイントからも出題してよい）\n${ref}\
 上の内容から確認テストを作成してください。出題範囲は上に書かれた内容のみです。
 ${req.length ? `- 【必須】次のチェックポイントそれぞれについて、指定数以上の問題を作る（1つも漏らさない）: ${req.map(p => p.id + (p.min > 1 ? `（${p.min}問以上）` : '')).join('、')}` : '- チェックポイントの重要度に応じて、偏りなく出題する。'}
 - 合計で ${count} 問以上にする。
-${terms.length ? `- 次の重要語を、穴埋め問題の空欄にする（関連する語は1問にまとめてよい。1問あたり空欄は最大3つ。紛らわしい語は bank つきの語群選択にしてよい）: ${terms.map(t => `「${t}」`).join('')}\n  ただし、一般的・頻出で覚える価値の低い語、文脈から自明な語は空欄にせず、飛ばしてよい（無理に穴埋めにしない）。\n` : ''}- point は ${idRule}。
+${terms.length ? `- 次の重要語を、穴埋め問題の空欄にする（関連する語は1問にまとめてよい。1問あたり空欄は最大3つ。紛らわしい語は bank つきの語群選択にしてよい）: ${terms.map(t => `「${t}」`).join('')}\n  ただし、一般的・頻出で覚える価値の低い語、文脈から自明な語は空欄にせず、飛ばしてよい（無理に穴埋めにしない）。\n` : ''}${clozeRule}- point は ${idRule}。
 ${extra || ''}
 ${TEST_RULES}
 
@@ -260,7 +262,7 @@ ${TEST_RULES}
 {"test":[{"type":"single","q":"","choices":["","","",""],"answer":0,"explanation":"","point":""},{"type":"cloze","q":"…{{答え}}…","hint":"","explanation":"","point":""}]}`;
 }
 
-async function genTest({ head, sections, count, idRule, extra = '', ref = '', refPoints = [], avoid = [], requireTerms = false, extraBatches = [], verify = true, signal }) {
+async function genTest({ head, sections, count, idRule, extra = '', ref = '', refPoints = [], avoid = [], requireTerms = false, extraBatches = [], verify = true, clozeMax = null, signal }) {
   const t0 = Date.now();
   const allPts = sections.flatMap(s => s.points);
   const valid = new Map([...allPts, ...refPoints, ...extraBatches.flatMap(e => e.batch.flatMap(s => s.points))].map(p => [p.id, p.text]));
@@ -281,7 +283,8 @@ async function genTest({ head, sections, count, idRule, extra = '', ref = '', re
   };
 
   async function runBatch(batch, n, opt = {}, depth = 0) {
-    const prompt = testPrompt({ head, batch, count: n, idRule, extra: (extra || '') + (opt.extra ? '\n' + opt.extra : ''), requireTerms: opt.requireTerms ?? requireTerms, ref });
+    const prompt = testPrompt({ head, batch, count: n, idRule, extra: (extra || '') + (opt.extra ? '\n' + opt.extra : ''), requireTerms: opt.requireTerms ?? requireTerms, ref,
+      clozeMax: clozeMax == null ? null : (opt.clozeMax ?? Math.ceil(clozeMax * batch.reduce((s, x) => s + x.points.length, 0) / (allPts.length || 1))) });
     let j;
     try { j = await AI.json({ system: SYS, prompt, signal }, { tag: 'test' }); }
     catch (e) {
@@ -339,7 +342,7 @@ async function genTest({ head, sections, count, idRule, extra = '', ref = '', re
     })).filter(s => s.terms.length || s.points.some(p => p.required));
     const need = missP.length + Math.ceil(missT.length / 2);
     for (const batch of makeBatches(subs)) {
-      qs = addUnique(qs, await runBatch(batch, Math.max(need, 2), { requireTerms: true, extra: '- これは不足分の補充です。上で【必須】とされたものだけを確実に出題する。' }));
+      qs = addUnique(qs, await runBatch(batch, Math.max(need, 2), { requireTerms: true, clozeMax: 0, extra: '- これは不足分の補充です。上で【必須】とされたものだけを確実に出題する。' }));
     }
   }
 
@@ -352,7 +355,17 @@ async function genTest({ head, sections, count, idRule, extra = '', ref = '', re
     const subs = sections.map(s => ({ ...s, terms: [], points: s.points.filter(p => ids.has(p.id)).map(p => ({ ...p, required: false })) })).filter(s => s.points.length);
     GEN.say('問題を追加中…');
     for (const batch of makeBatches(subs)) {
-      qs = addUnique(qs, await runBatch(batch, count - qs.length, { requireTerms: false, extra: '- 既に出題済みの内容とは別の角度・別の形式で出題する。' }));
+      qs = addUnique(qs, await runBatch(batch, count - qs.length, { requireTerms: false, clozeMax: 0, extra: '- 既に出題済みの内容とは別の角度・別の形式で出題する。' }));
+    }
+  }
+
+  /* 3.5) 穴埋めの上限（clozeMax指定時）: 超えた分は、同じポイントに他の問題がある穴埋めから捨てる */
+  if (clozeMax != null) {
+    const cl = qs.filter(q => q.type === 'cloze');
+    let over = cl.length - clozeMax;
+    for (const q of cl.slice().reverse()) {
+      if (over <= 0) break;
+      if (qs.some(o => o !== q && o.point === q.point && o.type !== 'cloze')) { qs = qs.filter(o => o !== q); over--; bump('穴埋めの上限超過'); }
     }
   }
 
@@ -530,7 +543,8 @@ ${courOutline(c, k)}
     sections: sectionsOf(doc, { bodyMax: 2500 }),
     count: I.mini,
     idRule: 'チェックポイントID（"A1-2" の形式。資料の「チェックポイント:」に書かれたIDをそのまま）',
-    requireTerms: true,
+    requireTerms: false,
+    clozeMax: Math.max(1, Math.round(I.mini * 0.12)),   // ミニテストの穴埋めは最小限（重要な用語名だけ）
     signal,
   });
   doc.test = qs;

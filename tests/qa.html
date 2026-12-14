@@ -75,6 +75,7 @@ async function run() {
   T('4択: 答えが "B" 表記でも読める', normalizeQuestion({ type: 'single', q: 'どれ？', choices: ['甲', '乙', '丙', '丁'], answer: 'B' }) !== null);
   T('正誤: 答えが文字列でも読める', normalizeQuestion({ type: 'tf', q: '正しい。', answer: '誤り' })?.answer === 1);
   T('穴埋め: 一般的な頻出語（意識）は出題しない', normalizeQuestion({ type: 'cloze', q: '外界を認識し、自己について気づいている状態を{{意識}}という。', point: 'A1-1' }) === null);
+  T('穴埋め: 歩行も出題しない', normalizeQuestion({ type: 'cloze', q: '両脚を交互に前へ出して移動する動作を{{歩行}}という。', point: 'A1-1' }) === null);
   T('穴埋め: 中枢神経系も出題しない', normalizeQuestion({ type: 'cloze', q: '脳と脊髄からなり、情報処理の中心となる器官系を{{中枢神経系}}という。', point: 'A1-1' }) === null);
   T('穴埋め: 重要な専門用語は通る', normalizeQuestion({ type: 'cloze', q: 'ドパミンD2受容体を遮断して陽性症状を改善する薬を{{抗精神病薬}}という。', point: 'A1-1' })?.blanks?.[0]?.[0] === '抗精神病薬');
   T('語句判定: 一般語/専門語', Quality.isTrivialTerm('意識') && Quality.isTrivialTerm('中枢神経系') && !Quality.isTrivialTerm('錐体外路症状'));
@@ -194,6 +195,9 @@ async function run() {
       T('図表: 正しい図は残り、壊れた図は捨てられる', k.in1.sections[0].figure?.type === 'flow' && k.in1.sections[1].figure === null, JSON.stringify(k.in1.sections.slice(0, 2).map(s => s.figure && s.figure.type)));
       T('学習テキストの崩れ(改行/引用符)を修復', typeof k.in1.lead === 'string' && k.in1.lead.length > 0);
       checkTest('ミニテスト', k.in1, k.in1.test, k.qa.mini);
+      const clN = k.in1.test.filter(q => q.type === 'cloze').length, clMax = Math.max(1, Math.round(INTENSITY.standard.mini * 0.12));
+      T('ミニテスト: 穴埋めは最小限（上限以内）', clN <= clMax, `cloze=${clN} max=${clMax} types=${JSON.stringify(k.qa.mini.types)}`);
+      T('ミニテスト: 4択・○×が7割以上', k.in1.test.filter(q => q.type === 'single' || q.type === 'tf').length >= k.in1.test.length * 0.7, JSON.stringify(k.qa.mini.types));
       k.progress.mini = { correct: 5, total: 8, wrongIds: [k.in1.test[0].id] };
       await genPartB(c, 0);
       checkTest('本テスト', k.in2, k.in2.test, k.qa.main);
@@ -220,9 +224,13 @@ async function run() {
   const r2 = await scenario('全フォールト（フェンス/末尾カンマ/網羅漏れ/重複/漏洩/ID崩れ/あいまい穴埋め）',
     { fence: true, trailing: false, skipPoints: true, skipTerms: true, dupes: true, leak: true, badIds: true, ambiguous: true });
   if (r2?.c) {
-    const t = r2.c.cours[0].in1.test;
-    T('あいまいな穴埋めを検証パスが修正した', t.some(q => q.type === 'cloze' && q.hint === '2文字・散布度'), 'verify=' + JSON.stringify(r2.c.cours[0].qa.mini.verify));
-    T('答えが漏洩した穴埋めは除外', !t.some(q => q.q.includes('平均値を{{平均値}}')));
+    const t = r2.c.cours[0].in2.test;   // 穴埋めを最小限にしたミニテストではなく、本テストで検証パスを確認する
+    T('あいまいな穴埋めを検証パスが修正した', t.some(q => q.type === 'cloze' && q.hint === '2文字・散布度'), 'verify=' + JSON.stringify(r2.c.cours[0].qa.main.verify));
+    T('答えが漏洩した穴埋めは除外', !t.some(q => q.q.includes('平均値を{{平均値}}')) && !r2.c.cours[0].in1.test.some(q => q.q.includes('平均値を{{平均値}}')));
+    T('プロンプト: ミニテストは穴埋め上限・重要な用語名のみ・4択と○×中心を指示', (() => {
+      const p = testPrompt({ head: 'h', batch: [{ label: 's', body: '', terms: ['抗精神病薬'], points: [{ id: 'A1-1', text: 'x', required: true, min: 1 }] }], count: 8, idRule: 'id', clozeMax: 1 });
+      return /穴埋め（cloze）は最小限/.test(p) && /最大 1 問/.test(p) && /意識・歩行/.test(p) && /○×/.test(p) && /「抗精神病薬」/.test(p);
+    })());
   }
   await scenario('出力が途中で切れる／JSONが壊れる → 分割生成', { truncDocOnce: true, badJsonOnce: true, truncTestOnce: true, skipPoints: true }, { splitExpected: true });
   await scenario('学習テキストのJSONが崩れている（末尾カンマ・生改行・不正エスケープ）', { trailing: true });
